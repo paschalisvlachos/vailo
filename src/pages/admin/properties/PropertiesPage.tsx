@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Building2,
-  Plus,
   Pencil,
   Trash2,
   User,
@@ -23,10 +22,10 @@ import { useToast } from '../../../context/ToastContext';
 import { deletePropertyListing } from '../../../lib/deletePropertyListing';
 import { clonePropertyListing } from '../../../lib/clonePropertyListing';
 import AdminPageHeader, {
-  AdminButtonLink,
   AdminCard,
   AdminEmptyState,
 } from '../../../components/admin/AdminPageHeader';
+import AddListingModeMenu from '../../../components/admin/AddListingModeMenu';
 import GuestPortalPhonePreviewModal from '../../../components/admin/GuestPortalPhonePreviewModal';
 import { useAdminSession } from '../../../context/AdminSessionContext';
 import { canAccessPropertyId } from '../../../lib/adminAccess';
@@ -384,9 +383,10 @@ export default function PropertiesPage() {
         icon={<Building2 size={26} />}
         action={
           canAddListing ? (
-            <AdminButtonLink to={adminPath('/add-property')} variant="accent" className="w-full sm:w-auto">
-              <Plus size={18} /> Add listing
-            </AdminButtonLink>
+            <AddListingModeMenu
+              guidedHref={adminPath('/add-property')}
+              className="w-full sm:w-auto"
+            />
           ) : undefined
         }
       />
@@ -491,9 +491,7 @@ export default function PropertiesPage() {
           }
           action={
             canAddListing ? (
-              <AdminButtonLink to={adminPath('/add-property')} variant="accent">
-                <Plus size={18} /> Add listing
-              </AdminButtonLink>
+              <AddListingModeMenu guidedHref={adminPath('/add-property')} />
             ) : undefined
           }
         />

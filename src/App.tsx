@@ -9,6 +9,7 @@ import AdminAuthenticatedShell from "./components/admin/AdminAuthenticatedShell"
 import PropertiesPage from "./pages/admin/properties/PropertiesPage";
 import PropertyFormPage from "./pages/admin/properties/PropertyFormPage";
 import AddPropertySetupPage from "./pages/admin/properties/AddPropertySetupPage";
+import ListingAgentImportPage from "./pages/admin/properties/ListingAgentImportPage";
 import OwnersPage from "./pages/admin/OwnersPage";
 import OwnerFormPage from "./pages/admin/OwnerFormPage";
 import AgenciesPage from "./pages/admin/AgenciesPage";
@@ -181,6 +182,7 @@ export default function App() {
             }
           />
           <Route path="add-property" element={<CanCreatePropertyGuard><AddPropertySetupPage /></CanCreatePropertyGuard>} />
+          <Route path="listing-import" element={<CanCreatePropertyGuard><ListingAgentImportPage /></CanCreatePropertyGuard>} />
           <Route path="properties/:id/edit" element={<PlatformAdminOnly><PropertyFormPage /></PlatformAdminOnly>} />
           <Route
             path="properties/:id"

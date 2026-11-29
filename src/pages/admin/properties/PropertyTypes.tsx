@@ -10,7 +10,6 @@ import {
   onSnapshot,
   query,
   where,
-  setDoc,
 } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db } from '../../../lib/firebase';
@@ -28,17 +27,12 @@ import {
 } from '../../../lib/guestPortalQrCode';
 import { useToast } from '../../../context/ToastContext';
 import { AdminButton, AdminCard } from '../../../components/admin/AdminPageHeader';
+import AddListingModeMenu from '../../../components/admin/AddListingModeMenu';
 import GuestPortalPhonePreviewModal from '../../../components/admin/GuestPortalPhonePreviewModal';
 import { ensurePersistablePhotoUrl } from '../../../lib/adminPhotoUrl';
 import { adminPath } from '../../../lib/adminRoutes';
-import { DEFAULT_PRIMARY_LOCALE } from '../../../lib/propertyContentLocales';
-import {
-  serializeGuideFormDataForSave,
-  type HouseGuideFormData,
-} from '../../../lib/houseGuideLocales';
 import {
   ArrowLeft,
-  Plus,
   Link2,
   Building,
   Building2,
@@ -57,7 +51,6 @@ import {
   ClipboardCopy,
   ClipboardPaste,
   X,
-  Sparkles,
 } from 'lucide-react';
 import type { PropertyOutletContext } from './PropertyLayout';
 import { LISTING_ALLOCATION_ROLES } from '../../../lib/adminAccess';
@@ -88,14 +81,11 @@ import {
 } from '../../../lib/propertyListingCopy';
 import { ensureAreaDocument } from '../../../lib/ensureAreaDocument';
 import PropertyWizardListingStep from '../../../components/admin/PropertyWizardListingStep';
-import HouseGuideImportPanel from '../../../components/admin/HouseGuideImportPanel';
 import AddPropertyGuestPortalPreview from '../../../components/admin/AddPropertyGuestPortalPreview';
 import {
   EMPTY_WIZARD_LISTING,
-  buildListingOnboardingSeedText,
   firstWizardListingErrorKey,
   getWizardListingFieldErrors,
-  normalizeWizardReferenceUrls,
   scrollToWizardListingField,
   type WizardListingDraft,
   type WizardListingFieldErrors,
@@ -190,17 +180,6 @@ export default function PropertyTypes() {
   /** Add-listing wizard (same UX as Add Property → First listing). */
   const [listingDraft, setListingDraft] = useState<WizardListingDraft>(EMPTY_WIZARD_LISTING);
   const [listingFieldErrors, setListingFieldErrors] = useState<WizardListingFieldErrors>({});
-  const [listingPhotoFile, setListingPhotoFile] = useState<File | null>(null);
-  const [listingPhotoPreview, setListingPhotoPreview] = useState<string | null>(null);
-  const [onboardingFiles, setOnboardingFiles] = useState<File[]>([]);
-  const [allocatedOwnerId, setAllocatedOwnerId] = useState('');
-  const [guideFormData, setGuideFormData] = useState<HouseGuideFormData>({});
-  const [guideSaving, setGuideSaving] = useState(false);
-  const [postCreateImport, setPostCreateImport] = useState<{
-    listingId: string;
-    seedText: string;
-    files: File[];
-  } | null>(null);
 
   const initialFormState = {
     listingUrl: '',
@@ -740,171 +719,10 @@ export default function PropertyTypes() {
     setIsSlugManuallyEdited(false);
     setListingDraft(EMPTY_WIZARD_LISTING);
     setListingFieldErrors({});
-    setListingPhotoFile(null);
-    setListingPhotoPreview(null);
-    setOnboardingFiles([]);
-    setAllocatedOwnerId('');
-    setGuideFormData({});
-    setPostCreateImport(null);
     if (!isListingOnly && searchParams.get('listing')) {
       const next = new URLSearchParams(searchParams);
       next.delete('listing');
       setSearchParams(next, { replace: true });
-    }
-  };
-
-  const openAddListingWizard = () => {
-    if (isListingOnly) {
-      toast.error('You cannot create new property listings.');
-      return;
-    }
-    setEditingTypeId(null);
-    setTypeFormData(initialFormState);
-    setListingDraft(EMPTY_WIZARD_LISTING);
-    setListingFieldErrors({});
-    setListingPhotoFile(null);
-    setListingPhotoPreview(null);
-    setOnboardingFiles([]);
-    setAllocatedOwnerId('');
-    setPostCreateImport(null);
-    setGuideFormData({});
-    setIsFormOpen(true);
-  };
-
-  const submitAddListingWizard = async () => {
-    if (isListingOnly) {
-      toast.error('You cannot create new property listings.');
-      return;
-    }
-    const errors = getWizardListingFieldErrors(listingDraft);
-    setListingFieldErrors(errors);
-    const firstKey = firstWizardListingErrorKey(errors);
-    if (firstKey) {
-      toast.warning('Please complete the highlighted listing fields.');
-      window.setTimeout(() => scrollToWizardListingField(firstKey), 50);
-      return;
-    }
-    if (
-      isAgent &&
-      allocatedOwnerId &&
-      !isAllocatedOwnerIdAllowed(profile, allocatedOwnerId, owners)
-    ) {
-      toast.error('You can only assign owners from your list.');
-      return;
-    }
-    if (allocatedOwnerId) {
-      const owner = owners.find((o) => o.id === allocatedOwnerId);
-      const already = await countAllocatedListingsForOwner(db, allocatedOwnerId);
-      const quotaError = listingQuotaExceededMessage(owner, already);
-      if (quotaError) {
-        toast.error(quotaError);
-        return;
-      }
-    }
-    if (profile && (profile.role === 'agent' || profile.role === 'owner')) {
-      const used = countListingsTowardCapacity(profile, portfolioProperties, portfolioTypes);
-      const creatorQuotaError = creatorListingQuotaMessage(profile, used);
-      if (creatorQuotaError) {
-        toast.error(creatorQuotaError);
-        return;
-      }
-    }
-
-    setIsSubmittingType(true);
-    try {
-      const latNum = parseFloat(listingDraft.latitude);
-      const lngNum = parseFloat(listingDraft.longitude);
-      const ensuredArea = await ensureAreaDocument({
-        country: listingDraft.country,
-        areaName: listingDraft.city,
-        lat: Number.isFinite(latNum) ? latNum : undefined,
-        lng: Number.isFinite(lngNum) ? lngNum : undefined,
-      });
-
-      let finalPhotoUrl = listingDraft.photoUrl;
-      if (listingPhotoFile) {
-        const storage = getStorage();
-        const fileRef = ref(
-          storage,
-          `propertyTypes/${propertyId}/${Date.now()}_${listingPhotoFile.name}`
-        );
-        await uploadBytes(fileRef, listingPhotoFile);
-        finalPhotoUrl = await getDownloadURL(fileRef);
-      } else if (finalPhotoUrl) {
-        finalPhotoUrl = await ensurePersistablePhotoUrl(finalPhotoUrl, {
-          googlePlaceId: listingDraft.googlePlaceId,
-        });
-      }
-
-      const listingSlug =
-        formatGuestSlug(listingDraft.urlSlug) ||
-        slugFromPropertyTypeName(listingDraft.propertyTypeName);
-      const referenceUrls = normalizeWizardReferenceUrls(listingDraft.referenceUrls);
-      const primaryListingUrl = referenceUrls[0] || '';
-      const ownerId = isEndOwner ? '' : allocatedOwnerId;
-
-      const listingRef = await addDoc(collection(db, 'properties', propertyId, 'propertyTypes'), {
-        propertyTypeName: listingDraft.propertyTypeName.trim(),
-        urlSlug: listingSlug,
-        typeSlug: listingSlug,
-        previousUrlSlugs: [],
-        listingUrl: primaryListingUrl,
-        referenceUrls,
-        airbnbUrl: '',
-        bookingUrl: '',
-        googleMapsUrl: listingDraft.googleMapsUrl.trim(),
-        iCalUrl: calendarSyncEnabled ? listingDraft.iCalUrl.trim() : '',
-        addressLine: listingDraft.addressLine.trim(),
-        country: listingDraft.country.trim(),
-        city: ensuredArea.areaName,
-        area: listingDraft.area.trim(),
-        postCode: listingDraft.postCode.trim(),
-        latitude: listingDraft.latitude,
-        longitude: listingDraft.longitude,
-        googlePlaceId: listingDraft.googlePlaceId,
-        googleRating: listingDraft.googleRating,
-        photoUrl: finalPhotoUrl,
-        wifiName: listingDraft.wifiName.trim(),
-        wifiPassword: listingDraft.wifiPassword.trim(),
-        whatsapp: listingDraft.whatsapp.trim(),
-        internalRefCode:
-          listingDraft.internalRefCode.trim() ||
-          `TYP-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-        ownerId,
-        onboardingNotes: listingDraft.onboardingNotes.trim(),
-        createdAt: new Date().toISOString(),
-      });
-
-      await updateDoc(doc(db, 'properties', propertyId), {
-        country: listingDraft.country.trim(),
-        area: ensuredArea.areaName,
-        city: ensuredArea.areaName,
-        updatedAt: new Date().toISOString(),
-      });
-
-      const seedText = buildListingOnboardingSeedText({
-        ...listingDraft,
-        city: ensuredArea.areaName,
-      });
-
-      toast.success('Listing saved. AI Import is starting on this page.');
-      setGuideFormData({});
-      setPostCreateImport({
-        listingId: listingRef.id,
-        seedText,
-        files: onboardingFiles,
-      });
-      window.setTimeout(() => {
-        document.getElementById('wizard-house-guide-import')?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      }, 120);
-    } catch (error) {
-      console.error(error);
-      toast.error('Failed to save property listing.');
-    } finally {
-      setIsSubmittingType(false);
     }
   };
 
@@ -960,14 +778,24 @@ export default function PropertyTypes() {
     });
   };
 
+  const addListingBlocked =
+    !isPlatformAdmin &&
+    agencyCapacity != null &&
+    agencyCapacity.configured &&
+    !agencyCapacity.canCreate;
+  const addListingHref = adminPath(`/add-property?parent=${encodeURIComponent(propertyId)}`);
+  const addListingAiHref = adminPath(
+    `/listing-import?parent=${encodeURIComponent(propertyId)}`
+  );
+
   // --- RENDER LIST VIEW --- //
-  if (!isFormOpen) {
+  if (!isFormOpen || !editingTypeId) {
     return (
       <div>
         <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4 mb-6">
           <div>
-            <h3 className="text-lg font-bold text-gray-900">Configured Property Listings</h3>
-            <p className="text-sm text-gray-500">Manage individual units, rooms, or tiers within this property.</p>
+            <h3 className="text-lg font-bold text-gray-900">Property Listings</h3>
+            <p className="text-sm text-gray-500">Manage rentable property listings and guest portals</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {visiblePropertyTypes.length > 0 ? (
@@ -1016,27 +844,12 @@ export default function PropertyTypes() {
               </AdminButton>
             )}
             {!isListingOnly && (
-              <AdminButton
-                type="button"
-                variant="accent"
-                onClick={openAddListingWizard}
-                disabled={
-                  !isPlatformAdmin &&
-                  agencyCapacity != null &&
-                  agencyCapacity.configured &&
-                  !agencyCapacity.canCreate
-                }
-                title={
-                  !isPlatformAdmin &&
-                  agencyCapacity != null &&
-                  agencyCapacity.configured &&
-                  !agencyCapacity.canCreate
-                    ? 'Listing capacity reached for this agency'
-                    : undefined
-                }
-              >
-                <Plus size={18} /> Add Property Listing
-              </AdminButton>
+              <AddListingModeMenu
+                guidedHref={addListingHref}
+                aiHref={addListingAiHref}
+                disabled={addListingBlocked}
+                disabledTitle="Listing capacity reached for this agency"
+              />
             )}
           </div>
         </div>
@@ -1122,8 +935,20 @@ export default function PropertyTypes() {
         {visiblePropertyTypes.length === 0 ? (
           <div className="text-center py-16 bg-gray-50 rounded-xl border border-dashed border-gray-200">
             <Building size={32} className="mx-auto text-gray-400 mb-3" />
-            <p className="text-gray-900 font-medium">No property listings found</p>
-            <p className="text-gray-500 text-sm mt-1">Add your first room, villa, or suite listing to get started.</p>
+            <p className="text-gray-900 font-medium">No listings yet</p>
+            <p className="text-gray-500 text-sm mt-1">
+              Add a property listing to set up guest portals, local gems, and house guides.
+            </p>
+            {!isListingOnly ? (
+              <div className="mt-4 flex justify-center">
+                <AddListingModeMenu
+                  guidedHref={addListingHref}
+                  aiHref={addListingAiHref}
+                  disabled={addListingBlocked}
+                  disabledTitle="Listing capacity reached for this agency"
+                />
+              </div>
+            ) : null}
           </div>
         ) : layoutMode === 'rows' ? (
           <div className="grid gap-3">
@@ -1452,237 +1277,6 @@ export default function PropertyTypes() {
               document.body
             )
           : null}
-      </div>
-    );
-  }
-
-  // --- RENDER ADD WIZARD + AI IMPORT --- //
-  if (isFormOpen && !editingTypeId) {
-    return (
-      <div className="admin-page space-y-6">
-        <div className="flex items-center">
-          <button
-            type="button"
-            onClick={cancelForm}
-            className="p-2 mr-3 rounded-lg hover:bg-gray-100 text-gray-500 transition-colors"
-            disabled={Boolean(postCreateImport)}
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <div>
-            <h3 className="text-xl font-bold text-gray-900">
-              {postCreateImport ? 'House Guide · AI Import' : 'Add New Property Listing'}
-            </h3>
-            <p className="text-sm text-gray-500 mt-0.5">
-              {postCreateImport
-                ? 'Review AI placements, then continue to another listing or finish.'
-                : 'Same flow as Add Property — Maps autofill, reference URLs, notes, files, then AI House Guide.'}
-            </p>
-          </div>
-        </div>
-
-        {!postCreateImport ? (
-          <>
-            <div className="rounded-3xl border border-sky-100 bg-gradient-to-br from-sky-50/90 via-teal-50/40 to-emerald-50/30 px-5 py-5 sm:px-6">
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-sky-800 mb-1 flex items-center gap-1.5">
-                <Sparkles size={13} className="text-amber-500" />
-                New listing · {property?.propertyName || 'Property'}
-              </p>
-              <h4 className="text-lg font-bold text-vailo-dark font-luxury">
-                Listing identity, links &amp; House Guide seed
-              </h4>
-              <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
-                Maps Auto-fill is the fastest path. Reference URLs, notes, and files carry into AI Import
-                when you create the listing.
-              </p>
-            </div>
-
-            <PropertyWizardListingStep
-              value={listingDraft}
-              onChange={(next) => {
-                setListingDraft(next);
-                setListingFieldErrors({});
-              }}
-              photoFile={listingPhotoFile}
-              onPhotoFileChange={(file, preview) => {
-                setListingPhotoFile(file);
-                setListingPhotoPreview(preview);
-                setListingDraft((prev) => {
-                  if (!file && !preview) return { ...prev, photoUrl: '' };
-                  if (preview && !file) return { ...prev, photoUrl: preview };
-                  return prev;
-                });
-              }}
-              photoPreview={listingPhotoPreview || listingDraft.photoUrl || null}
-              calendarSyncEnabled={calendarSyncEnabled}
-              fieldErrors={listingFieldErrors}
-              onClearFieldError={(key: WizardListingFieldKey) =>
-                setListingFieldErrors((prev) => {
-                  const next = { ...prev };
-                  delete next[key];
-                  return next;
-                })
-              }
-              onboardingFiles={onboardingFiles}
-              onOnboardingFilesChange={setOnboardingFiles}
-              ownerSlot={
-                canAssignAllocatedOwner ? (
-                  <div>
-                    <label className="block text-sm font-bold text-slate-800 mb-1">
-                      Allocated Owner
-                    </label>
-                    <select
-                      value={allocatedOwnerId}
-                      onChange={(e) => setAllocatedOwnerId(e.target.value)}
-                      className="w-full px-3 py-2.5 border border-slate-200 rounded-xl admin-input outline-none bg-white"
-                    >
-                      <option value="">Select an owner…</option>
-                      {(isPlatformAdmin
-                        ? owners.filter((o) => o.role === 'owner')
-                        : allocatableOwners
-                      ).map((owner) => {
-                        const maxLabel = formatMaxListingsLabel(owner.maxListings);
-                        return (
-                          <option key={owner.id} value={owner.id}>
-                            {owner.fullName}
-                            {owner.company ? ` (${owner.company})` : ''}
-                            {maxLabel
-                              ? maxLabel === 'Unlimited'
-                                ? ' · unlimited listings'
-                                : ` · up to ${maxLabel} listings`
-                              : ' · capacity not set'}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    {isAgent && allocatableOwners.length === 0 ? (
-                      <p className="text-xs text-slate-500 mt-1">
-                        Add owners under <strong>Owners</strong> in the sidebar, then assign them
-                        here.
-                      </p>
-                    ) : null}
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Allocated Owner
-                    </label>
-                    <p className="text-sm text-gray-400 italic mb-1">No owner assigned</p>
-                    <p className="text-xs text-gray-500">
-                      To change allocated owner, contact Vailo at{' '}
-                      <a
-                        href="mailto:contact@vailo.app"
-                        className="font-semibold text-vailo-teal underline hover:text-vailo-teal-hover"
-                      >
-                        contact@vailo.app
-                      </a>
-                      .
-                    </p>
-                  </div>
-                )
-              }
-            />
-
-            <div className="flex flex-wrap justify-end gap-3">
-              <button
-                type="button"
-                onClick={cancelForm}
-                className="px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-100 rounded-xl transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isSubmittingType}
-                onClick={() => void submitAddListingWizard()}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-bold text-white bg-vailo-teal hover:bg-vailo-teal-hover rounded-xl disabled:opacity-50 transition-colors shadow-sm"
-              >
-                {isSubmittingType ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Sparkles size={16} />
-                )}
-                {isSubmittingType ? 'Saving…' : 'Create & open House Guide AI'}
-              </button>
-            </div>
-          </>
-        ) : (
-          <div id="wizard-house-guide-import" className="space-y-4">
-            <div className="rounded-3xl border border-amber-200 bg-gradient-to-br from-amber-50 via-white to-teal-50/50 p-5 sm:p-6">
-              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-800 mb-1 flex items-center gap-1.5">
-                <Sparkles size={13} className="text-amber-500" />
-                House Guide · AI Import
-              </p>
-              <h4 className="text-xl font-bold text-vailo-dark font-luxury">
-                Review what AI found for your guide
-              </h4>
-              <p className="text-sm text-slate-600 mt-2 max-w-2xl leading-relaxed">
-                Your listing is saved. Import starts automatically from your notes, links, and files —
-                this can take up to a minute.
-              </p>
-            </div>
-
-            <HouseGuideImportPanel
-              formData={guideFormData}
-              contentLocale={DEFAULT_PRIMARY_LOCALE}
-              primaryLocale={DEFAULT_PRIMARY_LOCALE}
-              initialImportText={postCreateImport.seedText}
-              initialFiles={postCreateImport.files}
-              fromWizard
-              autoAnalyze
-              disabled={guideSaving}
-              footerActions={{
-                onContinueListing: () => {
-                  setPostCreateImport(null);
-                  setListingDraft(EMPTY_WIZARD_LISTING);
-                  setListingFieldErrors({});
-                  setListingPhotoFile(null);
-                  setListingPhotoPreview(null);
-                  setOnboardingFiles([]);
-                  setAllocatedOwnerId('');
-                  setGuideFormData({});
-                  toast.success('Ready to add another listing.');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                },
-                onFinishHouseGuide: () =>
-                  navigate(
-                    adminPath(
-                      `/properties/${propertyId}/house-guide?listing=${encodeURIComponent(postCreateImport.listingId)}`
-                    )
-                  ),
-                onFinishProperties: () => {
-                  cancelForm();
-                  navigate(adminPath('/properties'));
-                },
-              }}
-              onApply={async (next) => {
-                setGuideSaving(true);
-                try {
-                  const payload = serializeGuideFormDataForSave(next, DEFAULT_PRIMARY_LOCALE);
-                  await setDoc(
-                    doc(
-                      db,
-                      'properties',
-                      propertyId,
-                      'propertyTypes',
-                      postCreateImport.listingId,
-                      'houseGuide',
-                      'data'
-                    ),
-                    {
-                      ...payload,
-                      updatedAt: new Date().toISOString(),
-                    },
-                    { merge: true }
-                  );
-                  setGuideFormData(next);
-                } finally {
-                  setGuideSaving(false);
-                }
-              }}
-            />
-          </div>
-        )}
       </div>
     );
   }

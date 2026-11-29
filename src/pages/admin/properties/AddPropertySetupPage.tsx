@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { doc, setDoc } from 'firebase/firestore';
 import { ArrowLeft, ArrowRight, Loader2 } from 'lucide-react';
 import { adminPath } from '../../../lib/adminRoutes';
@@ -49,24 +49,34 @@ import AddPropertyAroundStep from '../../../components/admin/AddPropertyAroundSt
 import HouseGuideImportPanel from '../../../components/admin/HouseGuideImportPanel';
 import { AdminButton } from '../../../components/admin/AdminPageHeader';
 
+function parentIdFromLocation(): string {
+  try {
+    return new URLSearchParams(window.location.search).get('parent')?.trim() || '';
+  } catch {
+    return '';
+  }
+}
+
 export default function AddPropertySetupPage() {
   const navigate = useNavigate();
   const toast = useToast();
+  const [searchParams] = useSearchParams();
   const { profile, portfolioProperties, portfolioTypes, selectedAgencyId } = useAdminSession();
   const isCapacityUser = profile?.role === 'agent' || profile?.role === 'owner';
+  const lockedParentId = (searchParams.get('parent') || '').trim();
   const [draft, setDraft] = useState<AddPropertyDraft>(() => {
     const stored = readAddPropertyDraft();
-    // Fresh visit from Properties should start clean; resume mid flow when listing is complete.
-    if (
+    const parentFromQuery = parentIdFromLocation();
+    const canResume =
       (stored.setupStep === 'around' || stored.setupStep === 'houseGuide') &&
-      isWizardListingComplete(stored.listingDraft)
-    ) {
-      return stored;
+      isWizardListingComplete(stored.listingDraft) &&
+      (!parentFromQuery || stored.targetPropertyId === parentFromQuery);
+    // Fresh visit from Properties should start clean; resume mid flow when listing is complete.
+    if (canResume) {
+      return parentFromQuery ? { ...stored, targetPropertyId: parentFromQuery } : stored;
     }
     const fresh = emptyAddPropertyDraft();
-    if (selectedAgencyId) {
-      fresh.targetPropertyId = selectedAgencyId;
-    }
+    fresh.targetPropertyId = parentFromQuery || selectedAgencyId || '';
     return fresh;
   });
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -98,11 +108,27 @@ export default function AddPropertySetupPage() {
   const listingDraft = draft.listingDraft;
   const photoPreview = draft.photoPreview;
   const setupStep: AddPropertySetupStep = draft.setupStep;
+  const listingsBackPath = lockedParentId
+    ? adminPath(`/properties/${lockedParentId}/types`)
+    : adminPath('/properties');
+  const listingsBackLabel = lockedParentId ? 'Back to listings' : 'Back to Properties';
+  const lockedParentName =
+    portfolioProperties.find((p) => p.id === lockedParentId)?.propertyName || lockedParentId;
 
   const persist = useCallback((next: AddPropertyDraft) => {
     setDraft(next);
     writeAddPropertyDraft(next);
   }, []);
+
+  useEffect(() => {
+    if (!lockedParentId) return;
+    setDraft((prev) => {
+      if (prev.targetPropertyId === lockedParentId) return prev;
+      const next = { ...prev, targetPropertyId: lockedParentId };
+      writeAddPropertyDraft(next);
+      return next;
+    });
+  }, [lockedParentId]);
 
   /** Always merge via functional state — never spread a stale `draft` closure. */
   const patchListing = useCallback((next: WizardListingDraft) => {
@@ -488,12 +514,12 @@ export default function AddPropertySetupPage() {
         <div className="min-w-0 order-2 lg:order-1">
           {setupStep === 'listing' || postCreateImport || topUpListing ? (
             <Link
-              to={adminPath('/properties')}
+              to={listingsBackPath}
               className="admin-back-link"
               onClick={() => clearAddPropertyDraft()}
             >
               <ArrowLeft size={16} />
-              Back to Properties
+              {listingsBackLabel}
             </Link>
           ) : (
             <button
@@ -525,7 +551,15 @@ export default function AddPropertySetupPage() {
 
           {setupStep === 'listing' ? (
             <>
-              {portfolioProperties.length > 0 ? (
+              {lockedParentId ? (
+                <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
+                  <p className="text-sm font-bold text-vailo-dark mb-1">Parent agency / portfolio</p>
+                  <p className="text-sm text-gray-700">{lockedParentName}</p>
+                  <p className="text-xs text-gray-500 mt-1.5">
+                    This listing will be added to the agency you opened.
+                  </p>
+                </div>
+              ) : portfolioProperties.length > 0 ? (
                 <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
                   <label
                     htmlFor="targetPropertyId"
@@ -720,7 +754,7 @@ export default function AddPropertySetupPage() {
                         <AdminButton
                           type="button"
                           variant="secondary"
-                          onClick={() => navigate(adminPath('/properties'))}
+                          onClick={() => navigate(listingsBackPath)}
                         >
                           Finish
                         </AdminButton>
@@ -769,9 +803,9 @@ export default function AddPropertySetupPage() {
                     emptySources={Boolean(postCreateImport.emptySources)}
                     disabled={guideSaving}
                     footerActions={{
-                      onContinueListing: () => navigate(adminPath('/properties')),
-                      onFinishHouseGuide: () => navigate(adminPath('/properties')),
-                      onFinishProperties: () => navigate(adminPath('/properties')),
+                      onContinueListing: () => navigate(listingsBackPath),
+                      onFinishHouseGuide: () => navigate(listingsBackPath),
+                      onFinishProperties: () => navigate(listingsBackPath),
                       onAddMoreSources: () => {
                         setTopUpListing({
                           propertyId: postCreateImport.propertyId,

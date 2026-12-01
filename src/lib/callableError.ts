@@ -30,6 +30,14 @@ export function httpsCallableMessage(error: unknown, fallback: string): string {
       return msg || 'This feature is not deployed yet. Deploy the partner agreement cloud functions and try again.';
     }
 
+    if (code === 'functions/unavailable') {
+      return (
+        msg && msg !== 'unavailable'
+          ? msg
+          : 'Cloud Function is unavailable (often a cold deploy or Cloud Run 503). Redeploy the Viator functions and retry.'
+      );
+    }
+
     if (code === 'functions/permission-denied') {
       return msg || 'You do not have permission for this action.';
     }

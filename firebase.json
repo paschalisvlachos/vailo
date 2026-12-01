@@ -23,6 +23,13 @@
         }
       },
       {
+        "source": "/api/plan-account-check",
+        "function": {
+          "functionId": "checkPlanAccount",
+          "region": "us-central1"
+        }
+      },
+      {
         "source": "/api/stripe/plan-webhook",
         "function": {
           "functionId": "stripePlanWebhook",

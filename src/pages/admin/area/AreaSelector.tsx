@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import AreaLanguagesCard from '../../../components/admin/AreaLanguagesCard';
 import AreaNeighborsCard from '../../../components/admin/AreaNeighborsCard';
+import AreaViatorDestinationCard from '../../../components/admin/AreaViatorDestinationCard';
 import { loadCountryNames } from '../../../lib/countryNames';
 import { areaIdFromName } from '../../../lib/ensureAreaDocument';
 import { seedNewAreaCategories } from '../../../lib/copyAreaCategories';
@@ -265,6 +266,11 @@ export default function AreaSelector() {
             areaId={selectedArea.id}
             areaName={selectedArea.name}
             allAreas={dbAreas}
+          />
+          <AreaViatorDestinationCard
+            country={selectedCountry}
+            areaId={selectedArea.id}
+            areaName={selectedArea.name}
           />
         </div>
       )}

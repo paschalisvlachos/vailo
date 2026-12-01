@@ -17,8 +17,14 @@ export const ROI = {
   hoursPerFteMonth: 160,
 } as const;
 
+/** Flat annual price per property for self-serve checkout. */
+export const FLAT_PRICE_EUR = 35;
+
+/** Soft upper bound for the buy-flow property slider (not a published plan band). */
+export const BUY_MAX_PROPERTIES = 200;
+
 export type Plan = {
-  id: 'solo' | 'pro' | 'agency' | 'scale';
+  id: 'standard' | 'enterprise';
   name: string;
   tagline: string;
   /** Inclusive lower bound of the property band. */
@@ -26,70 +32,41 @@ export type Plan = {
   /** Inclusive upper bound, or `null` for an open-ended tier. */
   maxProperties: number | null;
   propertiesLabel: string;
-  /** Annual price per property in euros. */
+  /** Annual price per property in euros (ignored when `contactUs`). */
   pricePerPropertyEur: number;
+  /** Enterprise — no self-serve checkout; contact sales. */
+  contactUs?: boolean;
   saving?: string;
   popular?: boolean;
 };
 
 /**
- * All-units annual pricing (every property at the plan rate):
- *  - 1      → €49
- *  - 2–10   → €39
- *  - 11–50  → €29
- *  - 51+    → €24 down to €19 as count grows (see {@link scalePricePerProperty})
+ * Flat pricing:
+ *  - Standard → €35 per property / year (self-serve)
+ *  - Enterprise → contact us
  */
 export const PLANS: Plan[] = [
   {
-    id: 'solo',
-    name: 'Solo Host',
-    tagline: 'Everything you need for a single property.',
+    id: 'standard',
+    name: 'Standard',
+    tagline: 'Everything in Vailo, one flat rate per property.',
     minProperties: 1,
-    maxProperties: 1,
-    propertiesLabel: '1 Property',
-    pricePerPropertyEur: 49,
-  },
-  {
-    id: 'pro',
-    name: 'Pro Host',
-    tagline: 'For hosts and small portfolios.',
-    minProperties: 2,
-    maxProperties: 10,
-    propertiesLabel: '2–10 Properties',
-    pricePerPropertyEur: 39,
-    saving: 'Save 20%',
-  },
-  {
-    id: 'agency',
-    name: 'Agency',
-    tagline: 'Built for property managers at scale.',
-    minProperties: 11,
-    maxProperties: 50,
-    propertiesLabel: '11–50 Properties',
-    pricePerPropertyEur: 29,
-    saving: 'Save 41%',
+    maxProperties: null,
+    propertiesLabel: 'Per property',
+    pricePerPropertyEur: FLAT_PRICE_EUR,
     popular: true,
   },
   {
-    id: 'scale',
-    name: 'Scale',
-    tagline: 'Best rate for large portfolios.',
-    minProperties: 51,
+    id: 'enterprise',
+    name: 'Enterprise',
+    tagline: 'Custom setup for bigger teams and agencies.',
+    minProperties: 1,
     maxProperties: null,
-    propertiesLabel: '51+ Properties',
-    /** Starting Scale rate; live rate slides down to {@link SCALE_RATE.endEur}. */
-    pricePerPropertyEur: 24,
-    saving: 'Save 51%',
+    propertiesLabel: 'Custom plan',
+    pricePerPropertyEur: FLAT_PRICE_EUR,
+    contactUs: true,
   },
 ];
-
-/** Scale tier: €24/pp at 51 homes, linearly down to €19/pp by 200 homes. */
-export const SCALE_RATE = {
-  startEur: 24,
-  endEur: 19,
-  startAt: 51,
-  endAt: 200,
-} as const;
 
 /**
  * Time & revenue estimate for a given number of guests per month.
@@ -110,39 +87,23 @@ export function calcRoi(guestsPerMonth: number) {
   return { hoursSaved, monthlyIncome, yearlyIncome: monthlyIncome * 12, fteFreed };
 }
 
-/** Plan that covers the property count (Scale for 51+). */
-export function pickPlan(properties: number): Plan {
-  return (
-    PLANS.find((p) => {
-      if (properties < p.minProperties) return false;
-      if (p.maxProperties === null) return true;
-      return properties <= p.maxProperties;
-    }) ?? PLANS[PLANS.length - 1]
-  );
+/** Self-serve Standard for ROI / checkout math (Enterprise is contact-only). */
+export function pickPlan(_properties?: number): Plan {
+  return PLANS.find((p) => p.id === 'standard') ?? PLANS[0]!;
 }
 
-/**
- * Per-property annual rate for a given portfolio size.
- * Scale slides from €24 → €19 between 51 and 200 properties.
- */
-export function planPricePerProperty(properties: number): number {
-  const count = Math.max(1, Math.floor(properties));
-  const plan = pickPlan(count);
-  if (plan.id === 'scale') return scalePricePerProperty(count);
-  return plan.pricePerPropertyEur;
+/** Per-property annual rate — flat €35 for every billable property. */
+export function planPricePerProperty(_properties?: number): number {
+  return FLAT_PRICE_EUR;
 }
 
-/** Scale rate: €24 at 51 properties, €19 from 200 upward (linear in between). */
-export function scalePricePerProperty(properties: number): number {
-  const n = Math.max(1, Math.floor(properties));
-  if (n <= SCALE_RATE.startAt) return SCALE_RATE.startEur;
-  if (n >= SCALE_RATE.endAt) return SCALE_RATE.endEur;
-  const t = (n - SCALE_RATE.startAt) / (SCALE_RATE.endAt - SCALE_RATE.startAt);
-  return SCALE_RATE.startEur + (SCALE_RATE.endEur - SCALE_RATE.startEur) * t;
-}
-
-/** Annual total: effective per-property rate × property count. */
+/** Annual total: €35 × property count. */
 export function planAnnualTotal(properties: number): number {
   const count = Math.max(1, Math.floor(properties));
-  return planPricePerProperty(count) * count;
+  return FLAT_PRICE_EUR * count;
+}
+
+/** True when the portfolio should talk to sales instead of self-serve checkout. */
+export function isContactUsPlan(plan: Plan): boolean {
+  return Boolean(plan.contactUs);
 }

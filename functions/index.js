@@ -2980,5 +2980,8 @@ registerResendInbox({ firestore, logger, firebaseExports: exports });
 const { registerStagingSync } = require("./stagingSync");
 registerStagingSync({ firestore, firebaseExports: exports });
 
+const { registerViatorPartnerApi } = require("./viatorPartnerApi");
+registerViatorPartnerApi({ firebaseExports: exports });
+
 const { registerPartnerAgreement } = require("./partnerAgreement");
 registerPartnerAgreement({ firestore, firebaseExports: exports });

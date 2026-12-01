@@ -2,14 +2,42 @@ const { onRequest } = require("firebase-functions/v2/https");
 const { defineSecret } = require("firebase-functions/params");
 const { FieldValue } = require("firebase-admin/firestore");
 const Stripe = require("stripe");
+const {
+  computePlanExpiresAt,
+  mergeMaxListings,
+  parseMaxListings,
+} = require("./planMembership");
 
 const resendApiKey = defineSecret("RESEND_API_KEY");
+const stripeSecretKey = defineSecret("STRIPE_SECRET_KEY");
+const stripePlanWebhookSecret = defineSecret("STRIPE_PLAN_WEBHOOK_SECRET");
 
-/** Optional — set in functions/.env when ready; without them checkout provisions + invoices manually. */
+/** Public web API key (same as VITE_FIREBASE_API_KEY) — needed to verify passwords. */
+function firebaseWebApiKey() {
+  // Cannot use FIREBASE_* — reserved by Cloud Functions env loader.
+  return String(process.env.VAILLO_AUTH_WEB_API_KEY || "").trim();
+}
+
+/**
+ * Prefer Secret Manager (defineSecret). Local emulator can also use process.env
+ * from functions/.secret.local / .env — leave unset to fall back to invoice/direct mode.
+ */
 function stripeSecretKeyValue() {
+  try {
+    const fromSecret = String(stripeSecretKey.value() || "").trim();
+    if (fromSecret) return fromSecret;
+  } catch {
+    /* secret not bound on this instance */
+  }
   return String(process.env.STRIPE_SECRET_KEY || "").trim();
 }
 function stripeWebhookSecretValue() {
+  try {
+    const fromSecret = String(stripePlanWebhookSecret.value() || "").trim();
+    if (fromSecret) return fromSecret;
+  } catch {
+    /* secret not bound on this instance */
+  }
   return String(process.env.STRIPE_PLAN_WEBHOOK_SECRET || "").trim();
 }
 
@@ -28,17 +56,16 @@ const MAX_POSTAL = 24;
 const MAX_COUNTRY = 80;
 const MAX_PASSWORD = 128;
 const MAX_PROPERTIES = 200;
-const BUY_SCALE_MAX = 200;
 
 /** Mirror of src/lib/websiteRoi.ts — keep in sync. */
+const FLAT_PRICE_EUR = 35;
 const PLAN_RATES = {
-  solo: { min: 1, max: 1, eur: 49, name: "Solo Host" },
-  pro: { min: 2, max: 10, eur: 39, name: "Pro Host" },
-  agency: { min: 11, max: 50, eur: 29, name: "Agency" },
-  scale: { min: 51, max: null, eur: 24, name: "Scale" },
+  standard: { min: 1, max: MAX_PROPERTIES, eur: FLAT_PRICE_EUR, name: "Standard" },
+  /** Legacy buy URLs / older checkouts map onto Standard. */
+  solo: { min: 1, max: MAX_PROPERTIES, eur: FLAT_PRICE_EUR, name: "Standard" },
+  pro: { min: 1, max: MAX_PROPERTIES, eur: FLAT_PRICE_EUR, name: "Standard" },
+  agency: { min: 1, max: MAX_PROPERTIES, eur: FLAT_PRICE_EUR, name: "Standard" },
 };
-
-const SCALE_RATE = { startEur: 24, endEur: 19, startAt: 51, endAt: 200 };
 
 function setCors(req, res) {
   const origin = req.get("origin") || "";
@@ -64,47 +91,37 @@ function isValidPhone(phone) {
   return /^[\d\s+\-().]{6,}$/.test(phone);
 }
 
-function scalePricePerProperty(n) {
-  if (n <= SCALE_RATE.startAt) return SCALE_RATE.startEur;
-  if (n >= SCALE_RATE.endAt) return SCALE_RATE.endEur;
-  const t = (n - SCALE_RATE.startAt) / (SCALE_RATE.endAt - SCALE_RATE.startAt);
-  return SCALE_RATE.startEur + (SCALE_RATE.endEur - SCALE_RATE.startEur) * t;
-}
-
-function planPricePerProperty(count) {
-  const n = Math.max(1, Math.floor(count));
-  if (n >= 51) return scalePricePerProperty(n);
-  if (n >= 11) return PLAN_RATES.agency.eur;
-  if (n >= 2) return PLAN_RATES.pro.eur;
-  return PLAN_RATES.solo.eur;
+function planPricePerProperty() {
+  return FLAT_PRICE_EUR;
 }
 
 function planAnnualTotal(count) {
   const n = Math.max(1, Math.floor(count));
-  return planPricePerProperty(n) * n;
+  return FLAT_PRICE_EUR * n;
+}
+
+function normalizePlanId(planId) {
+  if (planId === "solo" || planId === "pro" || planId === "agency" || planId === "standard") {
+    return "standard";
+  }
+  return planId;
 }
 
 function pickPlanId(count) {
   const n = Math.max(1, Math.floor(count));
-  if (n >= 51) return "scale";
-  if (n >= 11) return "agency";
-  if (n >= 2) return "pro";
-  return "solo";
+  if (n > MAX_PROPERTIES) return null;
+  return "standard";
 }
 
 function assertPlanMatches(planId, propertyCount) {
-  const plan = PLAN_RATES[planId];
-  if (!plan) return "Invalid plan.";
+  const normalized = normalizePlanId(planId);
+  const plan = PLAN_RATES[normalized];
+  if (!plan || normalized !== "standard") {
+    return "Larger portfolios need a custom plan — contact us at info@vailo.app.";
+  }
   const n = Math.floor(propertyCount);
   if (!Number.isFinite(n) || n < 1 || n > MAX_PROPERTIES) {
-    return `Property count must be between 1 and ${MAX_PROPERTIES}.`;
-  }
-  if (n < plan.min) return `${plan.name} starts at ${plan.min} properties.`;
-  if (plan.max != null && n > plan.max) {
-    return `${plan.name} is limited to ${plan.max} properties.`;
-  }
-  if (planId === "scale" && n > BUY_SCALE_MAX) {
-    return `Scale checkout supports up to ${BUY_SCALE_MAX} properties. Contact us for larger portfolios.`;
+    return `Property count must be between 1 and ${MAX_PROPERTIES}. Contact us for larger portfolios.`;
   }
   return null;
 }
@@ -119,32 +136,33 @@ function escapeHtml(text) {
 
 function publicOrigin(req) {
   const origin = trim(req.get("origin"), 200);
-  if (origin && /^https:\/\/(www\.)?vailo\.app$/i.test(origin)) return origin.replace(/\/$/, "");
+  // Prefer www — apex 301 redirects break Stripe return URLs the same way they break POST.
+  if (origin && /^https:\/\/www\.vailo\.app$/i.test(origin)) return "https://www.vailo.app";
+  if (origin && /^https:\/\/vailo\.app$/i.test(origin)) return "https://www.vailo.app";
   if (origin && /^http:\/\/localhost(:\d+)?$/i.test(origin)) return origin.replace(/\/$/, "");
-  return "https://vailo.app";
+  return "https://www.vailo.app";
 }
 
 function parseCheckoutBody(body) {
   const honeypot = trim(body?.website, 200);
   if (honeypot) return { honeypot: true };
 
-  const planId = trim(body?.planId, 20).toLowerCase();
+  const rawPlanId = trim(body?.planId, 20).toLowerCase();
+  const planId = normalizePlanId(rawPlanId);
   const propertyCount = Number(body?.propertyCount);
-  const planError = assertPlanMatches(planId, propertyCount);
+  const planError = assertPlanMatches(rawPlanId, propertyCount);
   if (planError) return { error: planError };
 
   const expectedPlan = pickPlanId(propertyCount);
-  if (planId !== expectedPlan) {
+  if (!expectedPlan || planId !== expectedPlan) {
     return {
-      error: `For ${Math.floor(propertyCount)} properties the correct plan is ${PLAN_RATES[expectedPlan].name}.`,
+      error: `Please use the Standard plan for self-serve checkout. Contact us for a custom plan.`,
     };
   }
 
   const rawAccountKind = trim(body?.accountKind || body?.role, 20).toLowerCase();
-  let accountKind = rawAccountKind === "agent" || rawAccountKind === "agency" ? "agent" : "owner";
-  if (!rawAccountKind) {
-    accountKind = planId === "agency" || planId === "scale" ? "agent" : "owner";
-  }
+  const accountKind =
+    rawAccountKind === "agent" || rawAccountKind === "agency" ? "agent" : "owner";
 
   const fullName = trim(body?.fullName, MAX_NAME);
   const email = trim(body?.email, MAX_EMAIL).toLowerCase();
@@ -190,6 +208,144 @@ function parseCheckoutBody(body) {
       password,
       properties: [],
     },
+  };
+}
+
+/**
+ * Verify email/password via Identity Toolkit.
+ * @returns {{ ok: true, uid: string } | { ok: false, reason: "wrong_password" | "not_found" | "unavailable" | "error", message?: string }}
+ */
+async function verifyEmailPassword(email, password) {
+  const apiKey = firebaseWebApiKey();
+  if (!apiKey) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message: "Account verification is temporarily unavailable. Please try again shortly.",
+    };
+  }
+  try {
+    const response = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password, returnSecureToken: true }),
+      }
+    );
+    const data = await response.json().catch(() => ({}));
+    if (response.ok && data.localId) {
+      return { ok: true, uid: String(data.localId) };
+    }
+    const code = String(data?.error?.message || "");
+    if (
+      code.includes("EMAIL_NOT_FOUND") ||
+      code.includes("USER_DISABLED") ||
+      code === "USER_NOT_FOUND"
+    ) {
+      return { ok: false, reason: "not_found" };
+    }
+    if (
+      code.includes("INVALID_PASSWORD") ||
+      code.includes("INVALID_LOGIN_CREDENTIALS") ||
+      code.includes("INVALID_EMAIL")
+    ) {
+      return { ok: false, reason: "wrong_password" };
+    }
+    return {
+      ok: false,
+      reason: "error",
+      message: "Could not verify this email and password. Please try again.",
+    };
+  } catch {
+    return {
+      ok: false,
+      reason: "error",
+      message: "Could not verify this email and password. Please try again.",
+    };
+  }
+}
+
+async function findOwnerByEmail(firestore, email) {
+  const snap = await firestore
+    .collection("owners")
+    .where("email", "==", email)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return { id: doc.id, ...doc.data() };
+}
+
+async function findOwnerByAuthUid(firestore, authUid) {
+  if (!authUid) return null;
+  const snap = await firestore
+    .collection("owners")
+    .where("authUid", "==", authUid)
+    .limit(1)
+    .get();
+  if (snap.empty) return null;
+  const doc = snap.docs[0];
+  return { id: doc.id, ...doc.data() };
+}
+
+/**
+ * Resolve whether checkout is for a new account or an existing one.
+ * Existing + wrong password → block. Existing + correct password → top-up slots.
+ */
+async function resolveAccountForCheckout(auth, firestore, email, password) {
+  let authUser = null;
+  try {
+    authUser = await auth.getUserByEmail(email);
+  } catch (error) {
+    if (error?.code !== "auth/user-not-found") throw error;
+  }
+
+  if (!authUser) {
+    return {
+      accountMode: "new",
+      message: null,
+      existingOwnerId: null,
+      authUid: null,
+    };
+  }
+
+  const verified = await verifyEmailPassword(email, password);
+  if (!verified.ok) {
+    if (verified.reason === "wrong_password" || verified.reason === "error") {
+      return {
+        error:
+          verified.reason === "wrong_password"
+            ? "An account with this email already exists, but the password does not match. Use the correct password to add property slots to that account, or use a different email."
+            : verified.message ||
+              "An account with this email already exists. Use the correct password to continue.",
+      };
+    }
+    if (verified.reason === "unavailable") {
+      return { error: verified.message };
+    }
+  }
+
+  const owner =
+    (await findOwnerByAuthUid(firestore, authUser.uid)) ||
+    (await findOwnerByEmail(firestore, email));
+
+  if (!owner) {
+    return {
+      error:
+        "This email already has a login, but no Admin profile was found. Contact info@vailo.app so we can link your purchase.",
+    };
+  }
+
+  return {
+    accountMode: "existing",
+    existingOwnerId: owner.id,
+    authUid: authUser.uid,
+    message: `This email is already registered. After payment, ${
+      /* propertyCount filled by caller message */
+      "the purchased property slots"
+    } will be added to your existing Admin account.`,
+    owner,
   };
 }
 
@@ -250,7 +406,8 @@ async function emailPurchaseNotice(apiKey, purchase, { paid }) {
 }
 
 /**
- * Creates owner Auth + CRM record from a paid (or invoice) purchase.
+ * Creates or tops up owner Auth + CRM from a paid (or invoice) purchase.
+ * Sets maxListings (Admin capacity) and planExpiresAt (+1 year from max(now, current)).
  * Properties are added later from Admin. Password is read from purchase.passwordTemp then deleted.
  */
 async function provisionPurchase(firestore, auth, logger, purchaseRef, purchase) {
@@ -264,15 +421,101 @@ async function provisionPurchase(firestore, auth, logger, purchaseRef, purchase)
     throw new Error("Missing account password for provisioning.");
   }
 
-  // Fail early if email already has a login.
+  const slots = Math.max(1, Math.floor(Number(purchase.propertyCount) || 1));
+  const role = purchase.role === "agent" ? "agent" : "owner";
+  const nowIso = new Date().toISOString();
+  const noteLine = `Self-serve ${purchase.planName} · ${
+    role === "agent" ? "Agency" : "Owner"
+  } · +${slots} properties · €${Math.round(purchase.annualTotalEur)}/yr · ${nowIso.slice(0, 10)}`;
+
+  let authUser = null;
   try {
-    await auth.getUserByEmail(email);
-    throw new Error("An account with this email already exists. Sign in to admin or use a different email.");
+    authUser = await auth.getUserByEmail(email);
   } catch (error) {
     if (error?.code !== "auth/user-not-found") throw error;
   }
 
-  const role = purchase.role === "agent" ? "agent" : "owner";
+  // Existing Auth user → verify password and top up maxListings + membership year.
+  if (authUser) {
+    const verified = await verifyEmailPassword(email, password);
+    if (!verified.ok) {
+      throw new Error(
+        verified.reason === "wrong_password"
+          ? "An account with this email already exists, but the password does not match."
+          : verified.message ||
+              "Could not verify the existing account password after payment. Contact info@vailo.app."
+      );
+    }
+
+    const owner =
+      (purchase.existingOwnerId
+        ? await firestore
+            .collection("owners")
+            .doc(purchase.existingOwnerId)
+            .get()
+            .then((snap) => (snap.exists ? { id: snap.id, ...snap.data() } : null))
+        : null) ||
+      (await findOwnerByAuthUid(firestore, authUser.uid)) ||
+      (await findOwnerByEmail(firestore, email));
+
+    if (!owner) {
+      throw new Error(
+        "Payment received, but no Admin profile was found for this email. Contact info@vailo.app."
+      );
+    }
+
+    const ownerRef = firestore.collection("owners").doc(owner.id);
+    const nextMax = mergeMaxListings(owner.maxListings, slots);
+    const nextExpires = computePlanExpiresAt(owner.planExpiresAt, new Date());
+    const prevSlots = Math.max(0, Math.floor(Number(owner.planSlotsPurchased) || 0));
+    const prevCount = parseMaxListings(owner.planPropertyCount);
+    const nextPlanCount =
+      prevCount === -1 ? -1 : (prevCount == null ? 0 : prevCount) + slots;
+
+    await ownerRef.set(
+      {
+        maxListings: nextMax,
+        planId: purchase.planId || owner.planId || "standard",
+        planPropertyCount: nextPlanCount === -1 ? slots : nextPlanCount,
+        planSlotsPurchased: prevSlots + slots,
+        planAnnualEur: purchase.annualTotalEur,
+        planPaidAt: nowIso,
+        planExpiresAt: nextExpires,
+        status: "active",
+        source: owner.source || "self_serve_buy",
+        notes: [owner.notes, noteLine].filter(Boolean).join("\n").slice(0, 4000),
+        phone: purchase.phone || owner.phone || "",
+        company: purchase.company || owner.company || "",
+        vatNumber: purchase.vatNumber || owner.vatNumber || "",
+        billingAddress: purchase.billingAddress || owner.billingAddress || "",
+        city: purchase.city || owner.city || "",
+        postalCode: purchase.postalCode || owner.postalCode || "",
+        country: purchase.country || owner.country || "",
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    await purchaseRef.set(
+      {
+        ownerId: owner.id,
+        accountMode: "existing",
+        propertyIds: [],
+        status: "provisioned",
+        provisionedAt: nowIso,
+        planExpiresAt: nextExpires,
+        maxListingsAfter: nextMax,
+        passwordTemp: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    return { ownerId: owner.id, propertyIds: [], accountMode: "existing" };
+  }
+
+  // New account — create Auth + owners with capacity + 1-year membership.
+  const planExpiresAt = computePlanExpiresAt(null, new Date());
   const ownerPayload = {
     fullName: purchase.fullName,
     email,
@@ -283,23 +526,26 @@ async function provisionPurchase(firestore, auth, logger, purchaseRef, purchase)
     city: purchase.city,
     postalCode: purchase.postalCode,
     country: purchase.country,
-    notes: `Self-serve ${purchase.planName} · ${role === "agent" ? "Agency" : "Owner"} · ${purchase.propertyCount} properties · €${Math.round(purchase.annualTotalEur)}/yr`,
+    notes: noteLine,
     role,
     status: "active",
     planId: purchase.planId,
-    planPropertyCount: purchase.propertyCount,
+    planPropertyCount: slots,
+    planSlotsPurchased: slots,
     planAnnualEur: purchase.annualTotalEur,
+    planPaidAt: nowIso,
+    planExpiresAt,
+    maxListings: slots,
     source: "self_serve_buy",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
 
   const ownerRef = await firestore.collection("owners").add(ownerPayload);
   const ownerId = ownerRef.id;
 
-  let authUser;
   try {
-    authUser = await auth.createUser({
+    const created = await auth.createUser({
       email,
       password,
       displayName: purchase.fullName,
@@ -307,8 +553,8 @@ async function provisionPurchase(firestore, auth, logger, purchaseRef, purchase)
     });
     await ownerRef.set(
       {
-        authUid: authUser.uid,
-        authProvisionedAt: new Date().toISOString(),
+        authUid: created.uid,
+        authProvisionedAt: nowIso,
       },
       { merge: true }
     );
@@ -316,34 +562,103 @@ async function provisionPurchase(firestore, auth, logger, purchaseRef, purchase)
     await ownerRef.delete().catch(() => undefined);
     logger.error("planPurchase: auth create failed", { ownerId, error });
     if (error?.code === "auth/email-already-exists") {
-      throw new Error("An account with this email already exists. Sign in to admin or use a different email.");
+      throw new Error(
+        "An account with this email already exists. Use the same password to add slots to that account."
+      );
     }
     throw new Error(error?.message || "Could not create admin login.");
   }
 
-  // Properties are added later from Admin — only create the account here.
   await purchaseRef.set(
     {
       ownerId,
+      accountMode: "new",
       propertyIds: [],
       status: "provisioned",
-      provisionedAt: new Date().toISOString(),
+      provisionedAt: nowIso,
+      planExpiresAt,
+      maxListingsAfter: slots,
       passwordTemp: FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true }
   );
 
-  return { ownerId, propertyIds: [] };
+  return { ownerId, propertyIds: [], accountMode: "new" };
 }
 
 function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
+  firebaseExports.checkPlanAccount = onRequest(
+    {
+      region: "us-central1",
+      maxInstances: 20,
+      cors: false,
+    },
+    async (req, res) => {
+      setCors(req, res);
+      if (req.method === "OPTIONS") {
+        res.status(204).send("");
+        return;
+      }
+      if (req.method !== "POST") {
+        res.status(405).json({ error: "Method not allowed" });
+        return;
+      }
+
+      const honeypot = trim(req.body?.website, 200);
+      if (honeypot) {
+        res.status(200).json({ ok: true, accountMode: "new" });
+        return;
+      }
+
+      const email = trim(req.body?.email, MAX_EMAIL).toLowerCase();
+      const password = String(req.body?.password || "").slice(0, MAX_PASSWORD);
+      const propertyCount = Math.max(1, Math.floor(Number(req.body?.propertyCount) || 1));
+
+      if (!isValidEmail(email)) {
+        res.status(400).json({ error: "Please enter a valid email address." });
+        return;
+      }
+      if (password.length < 6) {
+        res.status(400).json({ error: "Password must be at least 6 characters." });
+        return;
+      }
+
+      try {
+        const resolved = await resolveAccountForCheckout(auth, firestore, email, password);
+        if (resolved.error) {
+          res.status(400).json({ error: resolved.error });
+          return;
+        }
+        if (resolved.accountMode === "existing") {
+          res.status(200).json({
+            ok: true,
+            accountMode: "existing",
+            existingOwnerId: resolved.existingOwnerId,
+            message: `This email is already registered. After payment, ${propertyCount} property ${
+              propertyCount === 1 ? "slot" : "slots"
+            } will be added to your existing Admin account, and membership renews for another year.`,
+          });
+          return;
+        }
+        res.status(200).json({
+          ok: true,
+          accountMode: "new",
+          message: null,
+        });
+      } catch (err) {
+        logger.error("checkPlanAccount failed", err);
+        res.status(500).json({ error: "Could not verify this account. Please try again." });
+      }
+    }
+  );
+
   firebaseExports.submitPlanCheckout = onRequest(
     {
       region: "us-central1",
       maxInstances: 10,
       cors: false,
-      secrets: [resendApiKey],
+      secrets: [resendApiKey, stripeSecretKey],
     },
     async (req, res) => {
       setCors(req, res);
@@ -367,12 +682,32 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
       }
 
       const { payload } = parsed;
+      let accountResolution;
+      try {
+        accountResolution = await resolveAccountForCheckout(
+          auth,
+          firestore,
+          payload.email,
+          payload.password
+        );
+      } catch (err) {
+        logger.error("planPurchase account resolve failed", err);
+        res.status(500).json({ error: "Could not verify this account. Please try again." });
+        return;
+      }
+      if (accountResolution.error) {
+        res.status(400).json({ error: accountResolution.error });
+        return;
+      }
+
       const origin = publicOrigin(req);
 
       const { password, ...safePayload } = payload;
       const purchaseDoc = {
         ...safePayload,
         passwordTemp: password,
+        accountMode: accountResolution.accountMode,
+        existingOwnerId: accountResolution.existingOwnerId || null,
         status: "pending_payment",
         source: "marketing_website",
         userAgent: trim(req.get("user-agent"), 400) || null,
@@ -517,7 +852,7 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
       region: "us-central1",
       maxInstances: 10,
       cors: false,
-      secrets: [resendApiKey],
+      secrets: [resendApiKey, stripeSecretKey, stripePlanWebhookSecret],
     },
     async (req, res) => {
       if (req.method !== "POST") {
@@ -624,4 +959,6 @@ module.exports = {
   planPricePerProperty,
   pickPlanId,
   parseCheckoutBody,
+  resolveAccountForCheckout,
+  verifyEmailPassword,
 };

@@ -104,6 +104,7 @@ function parseOwnerProfile(id: string, data: Record<string, unknown>): OwnerProf
     company: typeof data.company === 'string' ? data.company : undefined,
     agentId: typeof data.agentId === 'string' ? data.agentId : undefined,
     maxListings,
+    planExpiresAt: typeof data.planExpiresAt === 'string' ? data.planExpiresAt : null,
   };
 }
 

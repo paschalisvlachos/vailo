@@ -199,7 +199,7 @@ export default function PropertiesPage() {
       return null;
     }
     const used = countListingsTowardCapacity(profile, portfolioProperties, portfolioTypes);
-    return summarizeListingCapacity(profile.maxListings, used);
+    return summarizeListingCapacity(profile.maxListings, used, profile.planExpiresAt);
   }, [profile, isPlatformAdmin, portfolioProperties, portfolioTypes]);
 
   const canAddListing = isPlatformAdmin || Boolean(capacity?.canCreate);

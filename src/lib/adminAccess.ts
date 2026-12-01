@@ -17,6 +17,8 @@ export type OwnerProfile = {
   agentId?: string;
   /** Listing capacity from CRM (−1 = unlimited). */
   maxListings?: number;
+  /** Self-serve membership end (ISO). Missing = CRM-managed / no yearly gate. */
+  planExpiresAt?: string | null;
 };
 
 export function normalizeOwnerRole(role: unknown): OwnerRole {

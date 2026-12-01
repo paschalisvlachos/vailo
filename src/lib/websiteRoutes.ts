@@ -16,3 +16,16 @@ export function isWebsitePathname(pathname: string): boolean {
   const clean = pathname.replace(/\/+$/, '') || '/';
   return (WEBSITE_PATHS as readonly string[]).includes(clean);
 }
+
+/**
+ * Apex `vailo.app` 301-redirects to `www.vailo.app`. Browsers turn redirected POSTs into GETs,
+ * so Hosting APIs must be called on www (or relative when already on www / localhost).
+ */
+export function websiteApiUrl(path: string): string {
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  if (typeof window === 'undefined') return normalized;
+  if (window.location.hostname === 'vailo.app') {
+    return `https://www.vailo.app${normalized}`;
+  }
+  return normalized;
+}

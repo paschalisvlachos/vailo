@@ -9,6 +9,7 @@ import { formatOwnerRoleLabel, ownerRoleBadgeClass } from '../../lib/adminAccess
 import { useAdminSession } from '../../context/AdminSessionContext';
 import { ownersVisibleInCrm } from '../../lib/agentOwners';
 import { formatMaxListingsLabel } from '../../lib/ownerListingQuota';
+import { formatPlanExpiryLabel, isPlanMembershipActive } from '../../lib/planMembership';
 import {
   agreementKindLabel,
   formatPartnerAgreementDate,
@@ -34,6 +35,7 @@ interface Owner extends PartnerAgreementRecord {
   status: string;
   agentId?: string;
   maxListings?: number;
+  planExpiresAt?: string | null;
 }
 
 function StatusBadge({ status }: { status: string }) {
@@ -342,6 +344,20 @@ export default function OwnersPage() {
                           : ''}{' '}
                         listings allocated
                       </span>
+                      {owner.planExpiresAt && (
+                        <>
+                          <span className="text-gray-300">·</span>
+                          <span
+                            className={
+                              isPlanMembershipActive(owner.planExpiresAt)
+                                ? 'text-gray-600'
+                                : 'font-semibold text-red-600'
+                            }
+                          >
+                            {formatPlanExpiryLabel(owner.planExpiresAt)}
+                          </span>
+                        </>
+                      )}
                     </div>
                     {isPlatformAdmin && ownerRoleToAgreementKind(owner.role) && (
                       <div className="mt-3 pt-3 border-t border-gray-100">
@@ -389,6 +405,7 @@ export default function OwnersPage() {
                     <th className="text-center" title="Allocated owner on individual property listings">
                       Listings allocated
                     </th>
+                    <th title="Self-serve plan membership renewal">Membership</th>
                     {isPlatformAdmin && <th>Agreement</th>}
                     {isPlatformAdmin && <th>Role</th>}
                     <th>Status</th>
@@ -425,6 +442,22 @@ export default function OwnersPage() {
                             count={allocatedTypeCounts[owner.id] || 0}
                             title="Property listings where this user is the allocated owner"
                           />
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap text-sm">
+                        {owner.planExpiresAt ? (
+                          <span
+                            className={
+                              isPlanMembershipActive(owner.planExpiresAt)
+                                ? 'text-gray-600'
+                                : 'font-semibold text-red-600'
+                            }
+                            title={owner.planExpiresAt}
+                          >
+                            {formatPlanExpiryLabel(owner.planExpiresAt)}
+                          </span>
+                        ) : (
+                          <span className="text-gray-400">—</span>
                         )}
                       </td>
                       {isPlatformAdmin && (

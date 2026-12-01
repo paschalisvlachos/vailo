@@ -90,14 +90,17 @@ import { usePlatformLegal } from '../../hooks/usePlatformLegal';
 import { getPlatformLegalTemplate } from '../../lib/platformLegalDefaults';
 import { legalContentIsEmpty, sanitizeLegalHtml } from '../../lib/legalHtml';
 import {
+  BUY_MAX_PROPERTIES,
+  FLAT_PRICE_EUR,
   PLANS,
   ROI,
   calcRoi,
+  isContactUsPlan,
   pickPlan,
   planAnnualTotal,
-  planPricePerProperty,
   type Plan,
 } from '../../lib/websiteRoi';
+import { websiteApiUrl } from '../../lib/websiteRoutes';
 
 /* ===========================================================================
  * 1. CONFIG & CONTENT
@@ -398,10 +401,10 @@ const SITE_STATS = [
   },
   {
     kind: 'number' as const,
-    value: 49,
+    value: FLAT_PRICE_EUR,
     prefix: '€',
-    label: 'From this price per property per year',
-    detail: 'Lower price per property when you manage more homes',
+    label: 'Flat price per property per year',
+    detail: 'One rate for every property — larger portfolios, contact us',
   },
 ] as const;
 
@@ -1564,8 +1567,10 @@ function Hero() {
                 className="inline-flex items-center justify-center rounded-2xl border border-vailo-gold/40 bg-vailo-gold/15 px-4 py-2.5 text-left shadow-[0_10px_30px_-16px_rgba(197,160,89,0.55)] backdrop-blur-md transition hover:bg-vailo-gold/25"
               >
                 <span className="text-[13px] font-medium leading-snug text-white/85 sm:text-sm">
-                  <span className="font-extrabold tracking-tight text-vailo-gold">From €49 / year</span> per property,
-                  less as you add more
+                  <span className="font-extrabold tracking-tight text-vailo-gold">
+                    €{FLAT_PRICE_EUR} / year
+                  </span>{' '}
+                  per property, flat
                 </span>
               </Link>
               <Link
@@ -2471,7 +2476,9 @@ function RoiCalculator() {
                       <>
                         At this volume, excursion income could cover it in{' '}
                         <b className="text-vailo-gold">
-                          {monthsToCover <= 1 ? 'about a month' : `about ${Math.ceil(monthsToCover)} months`}
+                          {monthsToCover <= 1
+                            ? 'about a month'
+                            : `about ${Math.ceil(monthsToCover)} months`}
                         </b>
                         .
                       </>
@@ -2915,16 +2922,8 @@ function FeaturesSection({ detailed = false }: { detailed?: boolean }) {
  * 4e. SECTION — PRICING
  * ========================================================================= */
 
-function planExampleCount(plan: Plan): number {
-  if (plan.id === 'solo') return 1;
-  if (plan.id === 'pro') return 6;
-  if (plan.id === 'agency') return 25;
-  return 80;
-}
-
 function PricingCard({ plan }: { plan: Plan }) {
-  const exampleCount = planExampleCount(plan);
-  const exampleTotal = planAnnualTotal(exampleCount);
+  const contactUs = isContactUsPlan(plan);
   return (
     <motion.div
       whileHover={{ y: -6 }}
@@ -2966,11 +2965,9 @@ function PricingCard({ plan }: { plan: Plan }) {
           </span>
         </div>
         <p className="mt-2.5 text-center text-xs font-medium text-vailo-dark/50">
-          {plan.id === 'solo'
-            ? '€49 billed annually'
-            : plan.id === 'scale'
-              ? `e.g. ${exampleCount} homes → €${formatInt(exampleTotal)}/yr`
-              : `e.g. ${exampleCount} properties → €${formatInt(exampleTotal)}/yr`}
+          {contactUs
+            ? 'Custom pricing for larger portfolios'
+            : `€${FLAT_PRICE_EUR} per property, billed annually`}
         </p>
       </div>
 
@@ -2986,12 +2983,16 @@ function PricingCard({ plan }: { plan: Plan }) {
       </ul>
 
       <Button
-        to={`/buy?plan=${plan.id}`}
+        to={
+          contactUs
+            ? `/contact?intent=demo&plan=${encodeURIComponent(plan.name)}`
+            : `/buy?plan=${plan.id}`
+        }
         variant={plan.popular ? 'primary' : 'dark'}
         size="lg"
         className="relative mt-8 w-full"
       >
-        Select plan
+        {contactUs ? 'Contact us' : 'Select plan'}
       </Button>
     </motion.div>
   );
@@ -3005,11 +3006,11 @@ function PricingSection({ id = 'pricing-overview' }: { id?: string }) {
           <SectionHeading
             eyebrow="Pricing"
             title="Simple, transparent pricing that pays for itself."
-            subtitle="Pay per property, billed annually. The more you manage, the lower the rate. Every plan includes every feature."
+            subtitle={`€${FLAT_PRICE_EUR} per property per year — one flat rate. Every Standard plan includes every feature. Enterprise: contact us.`}
           />
         </Reveal>
 
-        <div className="mt-16 grid items-stretch gap-6 md:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-16 grid items-stretch gap-6 md:grid-cols-2 md:max-w-4xl md:mx-auto">
           {PLANS.map((plan, i) => (
             <Reveal key={plan.id} delay={i * 0.08} className="h-full">
               <PricingCard plan={plan} />
@@ -3888,14 +3889,14 @@ export function FeaturesPage() {
 export function PricingPage() {
   usePageMeta(
     'Pricing, Vailo',
-    'Simple annual pricing from €49 per property. Earn 1/3 of Vailo’s excursion margin; keep 100% of your featured-partner margins.'
+    `Simple annual pricing at €${FLAT_PRICE_EUR} per property. Earn 1/3 of Vailo’s excursion margin; keep 100% of your featured-partner margins.`
   );
   return (
     <>
       <PageHero
         eyebrow="Pricing"
         title="Priced to disappear into your margins."
-        subtitle="Annual plans for every portfolio size, with clear booking economics that favour the host."
+        subtitle={`€${FLAT_PRICE_EUR} per property per year — flat. Clear booking economics that favour the host. Enterprise: contact us.`}
         image="/portal-ai-chatbot-hero.png"
         imagePosition="30% 55%"
         previews={[
@@ -3957,11 +3958,11 @@ export function PricingPage() {
                 },
                 {
                   q: 'Is every plan the same product?',
-                  a: 'Yes. Pricing only changes with how many properties you manage. Every plan includes the guest link, QR poster, AI assistant, House Guide, Live Like a Local, Vailo excursions, and your featured partners.',
+                  a: 'Yes. Standard includes every feature — guest link, QR poster, AI assistant, House Guide, Live Like a Local, Vailo excursions, and your featured partners. Enterprise is a custom conversation with us.',
                 },
                 {
                   q: 'How is the annual total calculated?',
-                  a: 'You pay the per-property rate for your portfolio size × the number of properties. One property is €49/year; 2–10 are €39 each; 11–50 are €29 each; from 51 homes the Scale rate starts at €24 pp and slides down to €19 pp by 200 homes.',
+                  a: `€${FLAT_PRICE_EUR} per property per year, flat. Multiply by how many properties you manage. Enterprise is contact us for a custom plan.`,
                 },
                 {
                   q: 'What if I manage a large team already?',
@@ -4144,7 +4145,7 @@ export function ContactPage() {
     setStatus('sending');
     setError('');
     try {
-      const res = await fetch('/api/contact', {
+      const res = await fetch(websiteApiUrl('/api/contact'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -4390,33 +4391,22 @@ function LegalPage({ kind }: { kind: 'privacy' | 'terms' }) {
 export const PrivacyPage = () => <LegalPage kind="privacy" />;
 export const TermsPage = () => <LegalPage kind="terms" />;
 
-/** Soft upper bound for the open-ended Scale tier in the buy flow. */
-const BUY_SCALE_MAX_PROPERTIES = 200;
-
 function buyPlanPropertyBounds(plan: Plan): { min: number; max: number } {
   return {
     min: plan.minProperties,
-    max: plan.maxProperties ?? BUY_SCALE_MAX_PROPERTIES,
+    max: plan.maxProperties ?? BUY_MAX_PROPERTIES,
   };
 }
 
 function PlanCardPrice({ plan }: { plan: Plan }) {
-  if (plan.id === 'scale') {
+  if (isContactUsPlan(plan)) {
     return (
       <div className="text-center">
-        <div className="flex items-center justify-center gap-2.5">
-          <span className="text-[2.75rem] font-extrabold leading-none tracking-tight text-vailo-dark sm:text-[3rem]">
-            €24
-          </span>
-          <span className="text-lg font-semibold text-vailo-dark/25" aria-hidden>
-            →
-          </span>
-          <span className="text-[2.75rem] font-extrabold leading-none tracking-tight text-vailo-teal sm:text-[3rem]">
-            €19
-          </span>
-        </div>
+        <p className="text-[2.1rem] font-extrabold leading-none tracking-tight text-vailo-dark sm:text-[2.35rem]">
+          Contact us
+        </p>
         <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.12em] text-vailo-dark/40">
-          per property per year
+          custom annual pricing
         </p>
       </div>
     );
@@ -4425,7 +4415,7 @@ function PlanCardPrice({ plan }: { plan: Plan }) {
   return (
     <div className="text-center">
       <p className="text-[2.75rem] font-extrabold leading-none tracking-tight text-vailo-dark sm:text-[3rem]">
-        €{plan.pricePerPropertyEur}
+        €{FLAT_PRICE_EUR}
       </p>
       <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.12em] text-vailo-dark/40">
         per property per year
@@ -4443,14 +4433,44 @@ function BuyPlanCard({
   selected: boolean;
   onSelect: () => void;
 }) {
-  const exampleCount = planExampleCount(plan);
-  const exampleTotal = planAnnualTotal(exampleCount);
-  const exampleLine =
-    plan.id === 'solo'
-      ? 'Billed annually'
-      : plan.id === 'scale'
-        ? `e.g. ${exampleCount} homes → €${formatInt(exampleTotal)}/yr`
-        : `e.g. ${exampleCount} homes → €${formatInt(exampleTotal)}/yr`;
+  const contactUs = isContactUsPlan(plan);
+  const exampleLine = contactUs
+    ? 'Talk to us for a custom plan'
+    : `€${FLAT_PRICE_EUR} per property, billed annually`;
+
+  if (contactUs) {
+    return (
+      <div className="relative flex h-full flex-col pt-4">
+        <Link
+          to={`/contact?intent=demo&plan=${encodeURIComponent(plan.name)}`}
+          className="group relative mt-auto flex h-full min-h-[22rem] w-full flex-col rounded-[1.75rem] bg-white px-6 pb-6 pt-7 text-left shadow-[0_16px_40px_-28px_rgba(5,31,38,0.35)] ring-1 ring-vailo-dark/8 transition hover:-translate-y-1 hover:shadow-[0_22px_48px_-28px_rgba(5,31,38,0.4)] hover:ring-vailo-teal/35 sm:px-7 sm:pb-7 sm:pt-8"
+        >
+          <div className="relative flex min-h-[4.75rem] flex-col">
+            <h3 className="font-luxury text-[1.65rem] leading-tight font-medium text-vailo-dark">
+              {plan.name}
+            </h3>
+            <p className="mt-1.5 text-[13px] leading-snug text-vailo-dark/55">{plan.tagline}</p>
+          </div>
+          <div className="relative mt-5 border-t border-vailo-dark/6 pt-5">
+            <PlanCardPrice plan={plan} />
+            <div className="mt-4 flex justify-center">
+              <span className="inline-flex items-center rounded-full bg-vailo-teal/10 px-3 py-1 text-xs font-bold text-vailo-teal">
+                {plan.propertiesLabel}
+              </span>
+            </div>
+            <p className="mt-2.5 min-h-[2.5rem] text-center text-[12px] font-medium leading-snug text-vailo-dark/45">
+              {exampleLine}
+            </p>
+          </div>
+          <div className="relative mt-auto w-full pt-6">
+            <span className="flex w-full items-center justify-center rounded-2xl bg-vailo-dark px-5 py-3.5 text-sm font-bold text-white transition-colors group-hover:bg-vailo-teal">
+              Contact us
+            </span>
+          </div>
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex h-full flex-col pt-4">
@@ -4546,8 +4566,8 @@ type BuyCheckoutStatus = 'idle' | 'sending' | 'redirecting' | 'done' | 'error';
 
 type BuyAccountKind = 'owner' | 'agent';
 
-function defaultAccountKindForPlan(planId: Plan['id']): BuyAccountKind {
-  return planId === 'agency' || planId === 'scale' ? 'agent' : 'owner';
+function defaultAccountKindForPlan(_planId: Plan['id']): BuyAccountKind {
+  return 'owner';
 }
 
 function BuyCheckoutSection({
@@ -4558,11 +4578,7 @@ function BuyCheckoutSection({
   propertyCount: number;
 }) {
   const annualTotal = planAnnualTotal(propertyCount);
-  const unitRate = planPricePerProperty(propertyCount);
-  const unitRateLabel =
-    plan.id === 'scale'
-      ? `€${unitRate.toFixed(unitRate % 1 === 0 ? 0 : 2)}`
-      : `€${plan.pricePerPropertyEur}`;
+  const unitRateLabel = `€${FLAT_PRICE_EUR}`;
 
   const [accountKind, setAccountKind] = useState<BuyAccountKind>(() =>
     defaultAccountKindForPlan(plan.id)
@@ -4581,10 +4597,15 @@ function BuyCheckoutSection({
   const [status, setStatus] = useState<BuyCheckoutStatus>('idle');
   const [error, setError] = useState('');
   const [doneMessage, setDoneMessage] = useState('');
+  const [accountNotice, setAccountNotice] = useState('');
 
   useEffect(() => {
     setAccountKind(defaultAccountKindForPlan(plan.id));
   }, [plan.id]);
+
+  useEffect(() => {
+    setAccountNotice('');
+  }, [email, password]);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -4599,8 +4620,33 @@ function BuyCheckoutSection({
 
     setStatus('sending');
     setError('');
+    setAccountNotice('');
+    const emailNorm = email.trim().toLowerCase();
     try {
-      const res = await fetch('/api/plan-checkout', {
+      const checkRes = await fetch(websiteApiUrl('/api/plan-account-check'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: emailNorm,
+          password,
+          propertyCount,
+          website: '',
+        }),
+      });
+      const checkBody = (await checkRes.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        accountMode?: 'new' | 'existing';
+        message?: string | null;
+      };
+      if (!checkRes.ok || checkBody.ok !== true) {
+        throw new Error(checkBody.error || 'Could not verify this account.');
+      }
+      if (checkBody.accountMode === 'existing' && checkBody.message) {
+        setAccountNotice(checkBody.message);
+      }
+
+      const res = await fetch(websiteApiUrl('/api/plan-checkout'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -4609,7 +4655,7 @@ function BuyCheckoutSection({
           accountKind,
           role: accountKind,
           fullName: fullName.trim(),
-          email: email.trim().toLowerCase(),
+          email: emailNorm,
           phone: phone.trim(),
           company: company.trim(),
           vatNumber: vatNumber.trim(),
@@ -4639,7 +4685,9 @@ function BuyCheckoutSection({
       }
       setDoneMessage(
         body.message ||
-          'Your Vailo Admin account is ready. Sign in with the email and password you just set.'
+          (checkBody.accountMode === 'existing'
+            ? 'Payment recorded. The purchased property slots were added to your existing Admin account.'
+            : 'Your Vailo Admin account is ready. Sign in with the email and password you just set.')
       );
       setStatus('done');
     } catch (err) {
@@ -4754,9 +4802,7 @@ function BuyCheckoutSection({
               })}
             </div>
             <p className="mt-2 text-xs text-vailo-dark/45">
-              {plan.id === 'agency' || plan.id === 'scale'
-                ? `${plan.name} is usually an agency account — change above if you’re a host.`
-                : `${plan.name} is usually a property-owner account — switch to Agency if you manage for others.`}
+              Choose Agency if you manage homes for others; otherwise keep Property owner.
             </p>
           </fieldset>
           <div>
@@ -4959,6 +5005,12 @@ function BuyCheckoutSection({
         aria-hidden
       />
 
+      {accountNotice && !error && (
+        <p className="mt-5 rounded-2xl bg-vailo-teal/8 px-4 py-3 text-sm font-medium text-vailo-dark ring-1 ring-vailo-teal/20">
+          {accountNotice}
+        </p>
+      )}
+
       {(status === 'error' || error) && (
         <p className="mt-5 rounded-2xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-100">
           {error}
@@ -5133,11 +5185,7 @@ function BuyPropertyCountBar({
 }) {
   const { min, max } = buyPlanPropertyBounds(plan);
   const annualTotal = planAnnualTotal(propertyCount);
-  const unitRate = planPricePerProperty(propertyCount);
-  const unitRateLabel =
-    plan.id === 'scale'
-      ? `€${unitRate.toFixed(unitRate % 1 === 0 ? 0 : 2)}`
-      : `€${plan.pricePerPropertyEur}`;
+  const unitRateLabel = `€${FLAT_PRICE_EUR}`;
   const canDecrease = propertyCount > min;
   const canIncrease = propertyCount < max;
   const rangePct = max === min ? 100 : ((propertyCount - min) / (max - min)) * 100;
@@ -5260,8 +5308,14 @@ export function BuyPlanPage() {
   useEffect(() => {
     const planParam = searchParams.get('plan')?.toLowerCase();
     if (!planParam) return;
-    const plan = PLANS.find((p) => p.id === planParam);
-    if (plan) selectPlan(plan);
+    const legacySelfServe =
+      planParam === 'solo' || planParam === 'pro' || planParam === 'agency' || planParam === 'scale'
+        ? 'standard'
+        : planParam;
+    const plan = PLANS.find((p) => p.id === legacySelfServe);
+    if (!plan) return;
+    if (isContactUsPlan(plan)) return;
+    selectPlan(plan);
   }, [searchParams, selectPlan]);
 
   useEffect(() => {
@@ -5314,11 +5368,11 @@ export function BuyPlanPage() {
           <SectionHeading
             eyebrow="Buy a plan"
             title="Choose the plan that fits your portfolio."
-            subtitle="Select a plan, then set how many properties you need. Pay per property at that plan’s rate, billed annually."
+            subtitle={`Standard is €${FLAT_PRICE_EUR} per property per year — flat. Set how many properties you need, then checkout. Enterprise: contact us.`}
           />
         </Reveal>
 
-        <div className="mt-14 grid items-stretch gap-6 overflow-visible md:grid-cols-2 xl:grid-cols-4">
+        <div className="mx-auto mt-14 grid max-w-4xl items-stretch gap-6 overflow-visible md:grid-cols-2">
           {PLANS.map((plan, i) => (
             <Reveal key={plan.id} delay={i * 0.06} className="h-full overflow-visible">
               <BuyPlanCard

@@ -1,4 +1,5 @@
 import { collectionGroup, getDocs, type Firestore } from 'firebase/firestore';
+import { isPlanMembershipActive } from './planMembership';
 
 /** Stored on owners.maxListings when capacity is unlimited. */
 export const UNLIMITED_LISTINGS = -1;
@@ -88,14 +89,22 @@ export function countListingsTowardCapacity(
 
 export function summarizeListingCapacity(
   maxListings: unknown,
-  used: number
+  used: number,
+  planExpiresAt?: string | null
 ): ListingCapacitySummary {
   const max = parseMaxListings(maxListings);
   if (max == null) {
     return { max: null, unlimited: false, used, remaining: 0, canCreate: false };
   }
+  const membershipActive = isPlanMembershipActive(planExpiresAt);
   if (max === UNLIMITED_LISTINGS) {
-    return { max: UNLIMITED_LISTINGS, unlimited: true, used, remaining: null, canCreate: true };
+    return {
+      max: UNLIMITED_LISTINGS,
+      unlimited: true,
+      used,
+      remaining: null,
+      canCreate: membershipActive,
+    };
   }
   const remaining = Math.max(0, max - used);
   return {
@@ -103,16 +112,22 @@ export function summarizeListingCapacity(
     unlimited: false,
     used,
     remaining,
-    canCreate: remaining > 0,
+    canCreate: membershipActive && remaining > 0,
   };
 }
 
 /** Message when the signed-in agent/owner cannot create another listing. */
 export function creatorListingQuotaMessage(
-  profile: { fullName?: string; maxListings?: unknown } | null | undefined,
+  profile:
+    | { fullName?: string; maxListings?: unknown; planExpiresAt?: string | null }
+    | null
+    | undefined,
   used: number
 ): string | null {
-  const summary = summarizeListingCapacity(profile?.maxListings, used);
+  if (profile?.planExpiresAt && !isPlanMembershipActive(profile.planExpiresAt)) {
+    return 'Your plan membership has expired. Renew on vailo.app/buy to add properties again.';
+  }
+  const summary = summarizeListingCapacity(profile?.maxListings, used, profile?.planExpiresAt);
   if (summary.max == null) {
     return 'Your account has no listing capacity set. Ask your Vailo administrator.';
   }

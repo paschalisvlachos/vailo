@@ -9,6 +9,7 @@ import {
   type AdminScope,
 } from '../../lib/adminAccess';
 import { hasConfiguredListingCapacity } from '../../lib/ownerListingQuota';
+import { isPlanMembershipActive } from '../../lib/planMembership';
 import { adminPath, ADMIN_BASE } from '../../lib/adminRoutes';
 
 export function PlatformAdminOnly({ children }: { children: React.ReactNode }) {
@@ -145,7 +146,8 @@ export function ScopedAdminHome({ children }: { children: React.ReactNode }) {
     const isProvider = profile?.role === 'excursion_provider';
     const canSelfServe =
       (profile?.role === 'agent' || profile?.role === 'owner') &&
-      hasConfiguredListingCapacity(profile?.maxListings);
+      hasConfiguredListingCapacity(profile?.maxListings) &&
+      isPlanMembershipActive(profile.planExpiresAt);
     if (canSelfServe) {
       return <>{children}</>;
     }
@@ -182,7 +184,8 @@ export function CanCreatePropertyGuard({ children }: { children: React.ReactNode
   if (
     profile &&
     (profile.role === 'agent' || profile.role === 'owner') &&
-    hasConfiguredListingCapacity(profile.maxListings)
+    hasConfiguredListingCapacity(profile.maxListings) &&
+    isPlanMembershipActive(profile.planExpiresAt)
   ) {
     return <>{children}</>;
   }

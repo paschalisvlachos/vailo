@@ -4,6 +4,8 @@ export type WizardListingDraft = {
   propertyTypeName: string;
   urlSlug: string;
   googleMapsUrl: string;
+  /** Guest portal globe/website button URL. */
+  listingUrl: string;
   /** Generic reference links (OTA, website, etc.) — not channel-specific fields. */
   referenceUrls: string[];
   iCalUrl: string;
@@ -30,6 +32,7 @@ export const EMPTY_WIZARD_LISTING: WizardListingDraft = {
   propertyTypeName: '',
   urlSlug: '',
   googleMapsUrl: '',
+  listingUrl: '',
   referenceUrls: [''],
   iCalUrl: '',
   addressLine: '',

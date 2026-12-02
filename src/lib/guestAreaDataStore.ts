@@ -85,6 +85,8 @@ export type GuestAreaDataSnapshot = {
   neighborOverlapEnabled: boolean;
   neighborOverlapDisabledReason: string | null;
   neighborContentStats: NeighborContentStats;
+  /** Viator Partner destination id for this listing area (affiliate catalog). */
+  viatorDestinationId: string | null;
 };
 
 const emptyNeighborStats: NeighborContentStats = {
@@ -123,6 +125,7 @@ const emptySnapshot: GuestAreaDataSnapshot = {
   neighborOverlapEnabled: false,
   neighborOverlapDisabledReason: null,
   neighborContentStats: emptyNeighborStats,
+  viatorDestinationId: null,
 };
 
 type Listener = () => void;
@@ -292,6 +295,7 @@ export function GuestAreaPrefetcher({
           neighborBundles: [],
           neighborOverlapEnabled: false,
           neighborOverlapDisabledReason: null,
+          viatorDestinationId: null,
         });
         return;
       }
@@ -382,6 +386,7 @@ export function GuestAreaPrefetcher({
         neighborOverlapDisabledReason: null,
         neighborContentStats: emptyNeighborStats,
       });
+      patchSnapshot({ viatorDestinationId: null });
       return;
     }
 
@@ -392,6 +397,7 @@ export function GuestAreaPrefetcher({
     let homeTrails: LocalTrailRecord[] = [];
     let neighborAreaIds: string[] = [];
     let neighborAreaNames: Record<string, string> = {};
+    let viatorDestinationId: string | null = null;
 
     const areaBase = [
       'countries',
@@ -421,11 +427,15 @@ export function GuestAreaPrefetcher({
         neighborOverlapEnabled,
         neighborOverlapDisabledReason,
       });
+      patchSnapshot({ viatorDestinationId });
     };
 
     const unsubs = [
       onSnapshot(areaRef, (snap) => {
-        neighborAreaIds = parseNeighborAreaIds(snap.exists() ? snap.data() : undefined);
+        const data = snap.exists() ? snap.data() : undefined;
+        neighborAreaIds = parseNeighborAreaIds(data);
+        const rawDest = String(data?.viatorDestinationId || '').trim();
+        viatorDestinationId = rawDest || null;
         refreshNeighborState();
       }),
       onSnapshot(collection(db, ...areaBase, 'discoveredPlaces'), (snap) => {

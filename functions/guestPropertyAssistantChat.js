@@ -5,7 +5,10 @@
 
 const axios = require("axios");
 const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const { defineSecret } = require("firebase-functions/params");
 const logger = require("firebase-functions/logger");
+
+const geminiApiKeySecret = defineSecret("GEMINI_API_KEY");
 
 /** Prefer lite first — guest chat is high-volume and 3.8 often hits capacity. */
 const DEFAULT_MODEL = "gemini-3.5-flash-lite";
@@ -190,6 +193,8 @@ function registerGuestPropertyAssistantChat({ firebaseExports }) {
       timeoutSeconds: 90,
       memory: "512MiB",
       enforceAppCheck: false,
+      secrets: [geminiApiKeySecret],
+      minInstances: 1,
     },
     async (request) => {
       const data = request.data || {};

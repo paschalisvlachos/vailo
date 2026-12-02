@@ -244,7 +244,8 @@ export async function createPropertyFromAddDraft(
   const referenceUrls = (listingDraft.referenceUrls || [])
     .map((u) => u.trim())
     .filter(Boolean);
-  const primaryListingUrl = referenceUrls[0] || '';
+  const primaryListingUrl =
+    String(listingDraft.listingUrl || '').trim() || referenceUrls[0] || '';
 
   const listingRef = await addDoc(
     collection(db, 'properties', propertyId, 'propertyTypes'),

@@ -3,6 +3,7 @@ const { defineSecret } = require("firebase-functions/params");
 const { FieldValue } = require("firebase-admin/firestore");
 const { Webhook } = require("svix");
 const { requirePlatformAdmin } = require("./platformAdmin");
+const { wrapAdminInboxEmailHtml } = require("./adminInboxEmailTemplate");
 
 const resendApiKey = defineSecret("RESEND_API_KEY");
 
@@ -45,7 +46,14 @@ async function resendFetch(apiKey, path, options = {}) {
     json = null;
   }
   if (!response.ok) {
-    throw new Error(`Resend ${response.status}: ${text}`);
+    const detail =
+      (json && (json.message || json.error || json.name)) ||
+      text ||
+      `HTTP ${response.status}`;
+    throw new HttpsError(
+      "internal",
+      `Resend ${response.status}: ${String(detail).slice(0, 300)}`
+    );
   }
   return json;
 }
@@ -362,13 +370,28 @@ function registerResendInbox({ firestore, logger, firebaseExports }) {
   );
 
   firebaseExports.syncResendInbox = onCall(
-    { region: "us-central1", secrets: [resendApiKey] },
+    {
+      region: "us-central1",
+      secrets: [resendApiKey],
+      enforceAppCheck: false,
+      // Keep warm — after billing outages these secret-backed callables often
+      // return Cloud Run 503 on cold start until a full redeploy.
+      minInstances: 1,
+    },
     async (request) => {
       await requirePlatformAdmin(request, firestore);
       try {
-        const synced = await syncAllReceived(firestore, resendApiKey.value(), logger);
+        const apiKey = String(resendApiKey.value() || "").trim();
+        if (!apiKey) {
+          throw new HttpsError(
+            "failed-precondition",
+            "RESEND_API_KEY is not configured on Cloud Functions."
+          );
+        }
+        const synced = await syncAllReceived(firestore, apiKey, logger);
         return { ok: true, synced };
       } catch (err) {
+        if (err instanceof HttpsError) throw err;
         logger.error("syncResendInbox failed", err);
         const msg = String(err?.message || err || "Resend sync failed.");
         if (/401|403|invalid api key/i.test(msg)) {
@@ -503,84 +526,120 @@ function registerResendInbox({ firestore, logger, firebaseExports }) {
   );
 
   firebaseExports.sendAdminInboxEmail = onCall(
-    { region: "us-central1", secrets: [resendApiKey] },
+    {
+      region: "us-central1",
+      secrets: [resendApiKey],
+      enforceAppCheck: false,
+      minInstances: 1,
+    },
     async (request) => {
-      const admin = await requirePlatformAdmin(request, firestore);
-      const to = normalizeAddressList(request.data?.to);
-      const subject = String(request.data?.subject || "").trim();
-      const text = String(request.data?.text || "").trim();
-      const html = String(request.data?.html || "").trim();
-      const replyToMessageDocId = String(request.data?.replyToMessageDocId || "").trim();
-      const attachmentsIn = Array.isArray(request.data?.attachments) ? request.data.attachments : [];
+      try {
+        const admin = await requirePlatformAdmin(request, firestore);
+        const to = normalizeAddressList(request.data?.to);
+        const subject = String(request.data?.subject || "").trim();
+        const text = String(request.data?.text || "").trim();
+        const html = String(request.data?.html || "").trim();
+        const replyToMessageDocId = String(request.data?.replyToMessageDocId || "").trim();
+        const attachmentsIn = Array.isArray(request.data?.attachments) ? request.data.attachments : [];
 
-      if (!to.length) throw new HttpsError("invalid-argument", "Recipient required.");
-      if (!subject) throw new HttpsError("invalid-argument", "Subject required.");
-      if (!text && !html) throw new HttpsError("invalid-argument", "Message body required.");
+        if (!to.length) throw new HttpsError("invalid-argument", "Recipient required.");
+        if (!subject) throw new HttpsError("invalid-argument", "Subject required.");
+        if (!text && !html) throw new HttpsError("invalid-argument", "Message body required.");
 
-      const headers = {};
-      let inReplyTo = null;
-      if (replyToMessageDocId) {
-        const original = await firestore.collection(INBOX_COLLECTION).doc(replyToMessageDocId).get();
-        if (original.exists && original.data()?.messageId) {
-          inReplyTo = original.data().messageId;
-          headers["In-Reply-To"] = inReplyTo;
-          headers.References = inReplyTo;
+        const headers = {};
+        let inReplyTo = null;
+        if (replyToMessageDocId) {
+          const original = await firestore.collection(INBOX_COLLECTION).doc(replyToMessageDocId).get();
+          if (original.exists && original.data()?.messageId) {
+            inReplyTo = original.data().messageId;
+            headers["In-Reply-To"] = inReplyTo;
+            headers.References = inReplyTo;
+          }
         }
+
+        const attachments = attachmentsIn
+          .slice(0, 5)
+          .map((a) => ({
+            filename: String(a.filename || "attachment").slice(0, 200),
+            content: String(a.contentBase64 || ""),
+          }))
+          .filter((a) => a.content);
+
+        const apiKey = String(resendApiKey.value() || "").trim();
+        if (!apiKey) {
+          throw new HttpsError(
+            "failed-precondition",
+            "RESEND_API_KEY is not configured on Cloud Functions."
+          );
+        }
+
+        const rawHtml =
+          html ||
+          (text
+            ? `<p style="margin:0;">${String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/\n/g, "<br />")}</p>`
+            : "");
+        const brandedHtml = wrapAdminInboxEmailHtml({
+          bodyHtml: rawHtml,
+          bodyText: text,
+          subject,
+          senderName: admin.email,
+        });
+
+        const body = {
+          from: INBOX_FROM,
+          to,
+          subject,
+          text: text || undefined,
+          html: brandedHtml,
+          reply_to: admin.email,
+          headers: Object.keys(headers).length ? headers : undefined,
+          attachments: attachments.length ? attachments : undefined,
+        };
+
+        const sent = await resendFetch(apiKey, "/emails", {
+          method: "POST",
+          body: JSON.stringify(body),
+        });
+
+        const docId = `sent_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+        await firestore.collection(INBOX_COLLECTION).doc(docId).set({
+          resendEmailId: null,
+          resendSentId: sent?.id || null,
+          direction: "outbound",
+          from: INBOX_FROM,
+          to,
+          cc: [],
+          bcc: [],
+          replyTo: admin.email,
+          subject,
+          html: body.html || null,
+          text: text || null,
+          messageId: sent?.id ? `<${sent.id}@vailo.app>` : null,
+          inReplyTo,
+          threadKey: threadKeyFromSubject(subject),
+          attachments: attachments.map((a) => ({
+            filename: a.filename,
+            contentType: "application/octet-stream",
+            outbound: true,
+          })),
+          source: "admin_compose",
+          readAt: FieldValue.serverTimestamp(),
+          readBy: admin.uid,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        return { ok: true, id: docId, resendSentId: sent?.id || null };
+      } catch (err) {
+        if (err instanceof HttpsError) throw err;
+        const msg = err && err.message ? String(err.message) : "Failed to send email.";
+        console.error("sendAdminInboxEmail failed:", msg);
+        throw new HttpsError("internal", msg.slice(0, 300));
       }
-
-      const attachments = attachmentsIn
-        .slice(0, 5)
-        .map((a) => ({
-          filename: String(a.filename || "attachment").slice(0, 200),
-          content: String(a.contentBase64 || ""),
-        }))
-        .filter((a) => a.content);
-
-      const body = {
-        from: INBOX_FROM,
-        to,
-        subject,
-        text: text || undefined,
-        html: html || (text ? `<pre style="font-family:system-ui,sans-serif;white-space:pre-wrap">${text.replace(/</g, "&lt;")}</pre>` : undefined),
-        reply_to: admin.email,
-        headers: Object.keys(headers).length ? headers : undefined,
-        attachments: attachments.length ? attachments : undefined,
-      };
-
-      const sent = await resendFetch(resendApiKey.value(), "/emails", {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
-
-      const docId = `sent_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-      await firestore.collection(INBOX_COLLECTION).doc(docId).set({
-        resendEmailId: null,
-        resendSentId: sent?.id || null,
-        direction: "outbound",
-        from: INBOX_FROM,
-        to,
-        cc: [],
-        bcc: [],
-        replyTo: admin.email,
-        subject,
-        html: body.html || null,
-        text: text || null,
-        messageId: sent?.id ? `<${sent.id}@vailo.app>` : null,
-        inReplyTo,
-        threadKey: threadKeyFromSubject(subject),
-        attachments: attachments.map((a) => ({
-          filename: a.filename,
-          contentType: "application/octet-stream",
-          outbound: true,
-        })),
-        source: "admin_compose",
-        readAt: FieldValue.serverTimestamp(),
-        readBy: admin.uid,
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-
-      return { ok: true, id: docId, resendSentId: sent?.id || null };
     }
   );
 }

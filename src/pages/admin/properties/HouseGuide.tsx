@@ -272,6 +272,7 @@ export default function HouseGuide() {
       propertyTypeName: selectedListing.propertyTypeName || '',
       urlSlug: selectedListing.urlSlug || '',
       googleMapsUrl: selectedListing.googleMapsUrl || '',
+      listingUrl: listingRecord.listingUrl || '',
       referenceUrls: legacyUrls.length ? legacyUrls : [''],
       iCalUrl: selectedListing.iCalUrl || '',
       addressLine: selectedListing.addressLine || '',

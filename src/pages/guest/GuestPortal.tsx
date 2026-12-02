@@ -394,6 +394,7 @@ function GuestPortalPage({
     parentCategories,
     subcategoriesByParentPrimary,
     categoryCatalogDocs,
+    viatorDestinationId,
   } = useGuestAreaData();
 
   const exploreCategoryOptions = useMemo(() => {
@@ -1243,6 +1244,7 @@ function GuestPortalPage({
               initialCategoryId={bookCategoryId}
               onOverlayOpenChange={setExcursionOverlayOpen}
               isMobileFramePreview={isMobileFramePreview}
+              viatorDestinationId={viatorDestinationId}
             />
           </Suspense>
         ) : activeView === 'stay' ? (

@@ -305,12 +305,21 @@ export default function PropertyTypes() {
     setIsSlugManuallyEdited(true);
     setPhotoFile(null);
     setPhotoPreview(typeData.photoUrl || null);
+    const existingListingUrl = String(typeData.listingUrl || '').trim();
+    const existingReferenceUrls = Array.isArray(typeData.referenceUrls)
+      ? typeData.referenceUrls.map((u: unknown) => String(u || '').trim()).filter(Boolean)
+      : [];
     setListingDraft({
       ...EMPTY_WIZARD_LISTING,
       propertyTypeName: String(typeData.propertyTypeName || ''),
       urlSlug: cleanSlug,
       googleMapsUrl: String(typeData.googleMapsUrl || ''),
-      referenceUrls: [''],
+      listingUrl: existingListingUrl,
+      referenceUrls: existingReferenceUrls.length
+        ? existingReferenceUrls
+        : existingListingUrl
+          ? [existingListingUrl]
+          : [''],
       iCalUrl: '',
       addressLine: String(typeData.addressLine || ''),
       country: String(typeData.country || ''),
@@ -326,6 +335,7 @@ export default function PropertyTypes() {
       wifiName: String(typeData.wifiName || ''),
       wifiPassword: String(typeData.wifiPassword || ''),
       whatsapp: String(typeData.whatsapp || ''),
+      phone: String(typeData.phone || ''),
       internalRefCode: String(typeData.internalRefCode || ''),
     });
     setListingFieldErrors({});
@@ -356,11 +366,12 @@ export default function PropertyTypes() {
       wifiName: next.wifiName,
       wifiPassword: next.wifiPassword,
       whatsapp: next.whatsapp,
+      phone: next.phone,
       internalRefCode: next.internalRefCode,
+      listingUrl: String(next.listingUrl || '').trim(),
       // Kept off the edit UI — do not clear existing values on save unless rewritten elsewhere.
       airbnbUrl: prev.airbnbUrl,
       bookingUrl: prev.bookingUrl,
-      listingUrl: prev.listingUrl,
       onboardingNotes: prev.onboardingNotes,
       iCalUrl: prev.iCalUrl,
       ownerId: prev.ownerId,

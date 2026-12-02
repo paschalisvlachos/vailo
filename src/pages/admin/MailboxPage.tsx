@@ -103,17 +103,32 @@ export default function MailboxPage() {
     [inboxMessages]
   );
 
-  const runSync = useCallback(async () => {
+  const runSync = useCallback(async (opts?: { quiet?: boolean }) => {
     setSyncing(true);
+    const quiet = Boolean(opts?.quiet);
     try {
-      const { synced } = await syncResendInboxCallable();
-      toast.success(synced > 0 ? `Synced ${synced} email(s) from Resend.` : 'Mailbox is up to date.');
+      let synced = 0;
+      try {
+        ({ synced } = await syncResendInboxCallable());
+      } catch (firstErr) {
+        const code = String((firstErr as { code?: string })?.code || '');
+        // Cloud Run sometimes returns 503 right after scale-to-zero; one retry usually works.
+        if (code === 'functions/unavailable' || code === 'functions/internal') {
+          await new Promise((r) => setTimeout(r, 1500));
+          ({ synced } = await syncResendInboxCallable());
+        } else {
+          throw firstErr;
+        }
+      }
+      if (!quiet || synced > 0) {
+        toast.success(synced > 0 ? `Synced ${synced} email(s) from Resend.` : 'Mailbox is up to date.');
+      }
     } catch (err) {
       console.error(err);
       toast.error(
         httpsCallableMessage(
           err,
-          'Could not sync from Resend. Deploy Cloud Functions (syncResendInbox) and ensure RESEND_API_KEY is set.'
+          'Could not sync mailbox from Resend. Try again in a moment.'
         )
       );
     } finally {
@@ -122,32 +137,8 @@ export default function MailboxPage() {
   }, [toast]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      setSyncing(true);
-      try {
-        const { synced } = await syncResendInboxCallable();
-        if (!cancelled && synced > 0) {
-          toast.success(`Synced ${synced} email(s) from Resend.`);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          console.error(err);
-          toast.error(
-            httpsCallableMessage(
-              err,
-              'Could not sync from Resend. Deploy Cloud Functions (syncResendInbox) and ensure RESEND_API_KEY is set.'
-            )
-          );
-        }
-      } finally {
-        if (!cancelled) setSyncing(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [toast]);
+    void runSync({ quiet: true });
+  }, [runSync]);
 
   useEffect(() => {
     const q = query(collection(db, 'adminInboxMessages'), orderBy('createdAt', 'desc'));
@@ -254,7 +245,7 @@ export default function MailboxPage() {
       setFolder('sent');
     } catch (err) {
       console.error(err);
-      toast.error('Failed to send email.');
+      toast.error(httpsCallableMessage(err, 'Failed to send email.'));
     } finally {
       setSending(false);
     }
@@ -394,7 +385,7 @@ export default function MailboxPage() {
           </AdminButton>
           <button
             type="button"
-            onClick={runSync}
+            onClick={() => void runSync()}
             disabled={syncing}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-gray-200 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
           >

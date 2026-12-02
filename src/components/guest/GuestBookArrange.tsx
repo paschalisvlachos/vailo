@@ -26,6 +26,7 @@ import { db } from '../../lib/firebase';
 import GuestLanguageMenu from './GuestLanguageMenu';
 import MirroredPhotoImg from '../shared/MirroredPhotoImg';
 import GuestExcursionBookingSheet from './GuestExcursionBookingSheet';
+import GuestViatorExperiences from './GuestViatorExperiences';
 import { ExcursionDetailSheet } from './GuestExcursions';
 import ExcursionTourTypeBadge from './ExcursionTourTypeBadge';
 import ExcursionImpressionTracker from './ExcursionImpressionTracker';
@@ -85,6 +86,8 @@ type Props = {
   initialCategoryId?: string;
   onOverlayOpenChange?: (open: boolean) => void;
   isMobileFramePreview?: boolean;
+  /** When set, show Viator affiliate catalog for this area (coexists with local listings). */
+  viatorDestinationId?: string | null;
 };
 
 function categoryIconFor(id: string): CategoryIcon {
@@ -165,6 +168,7 @@ export default function GuestBookArrange({
   initialCategoryId = '',
   onOverlayOpenChange,
   isMobileFramePreview = false,
+  viatorDestinationId = null,
 }: Props) {
   const { t } = useGuestLocale();
   const { track } = useGuestAnalytics();
@@ -173,6 +177,9 @@ export default function GuestBookArrange({
   const [featuredRefs, setFeaturedRefs] = useState<ArrangeAndBookFeaturedRef[]>([]);
   const [featuredLoading, setFeaturedLoading] = useState(true);
   const [selectedCategoryId, setSelectedCategoryId] = useState(initialCategoryId);
+  const showViatorCatalog =
+    Boolean(viatorDestinationId) &&
+    (!selectedCategoryId || selectedCategoryId === 'experiences');
   const [activeSubcategory, setActiveSubcategory] = useState<{
     categoryId: string;
     subcategory: ArrangeAndBookSubcategory;
@@ -573,6 +580,15 @@ export default function GuestBookArrange({
                     </div>
                   )}
                 </section>
+
+                {showViatorCatalog && viatorDestinationId ? (
+                  <GuestViatorExperiences
+                    destinationId={viatorDestinationId}
+                    language={locale === 'el' ? 'el-GR' : 'en-US'}
+                    isMobileFramePreview={isMobileFramePreview}
+                    onOverlayOpenChange={onOverlayOpenChange}
+                  />
+                ) : null}
 
                 <ConciergeBanner href={conciergeHref} />
               </div>

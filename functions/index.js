@@ -2985,3 +2985,6 @@ registerViatorPartnerApi({ firebaseExports: exports });
 
 const { registerPartnerAgreement } = require("./partnerAgreement");
 registerPartnerAgreement({ firestore, firebaseExports: exports });
+
+const { registerViatorPartnerApi } = require("./viatorPartnerApi");
+registerViatorPartnerApi({ firebaseExports: exports });

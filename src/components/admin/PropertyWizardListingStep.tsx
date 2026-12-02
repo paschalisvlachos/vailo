@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   Loader2,
   MapPin,
+  Globe,
   MessageCircle,
   Sparkles,
   Trash2,
@@ -320,9 +321,10 @@ export default function PropertyWizardListingStep({
 
           <div className="space-y-3 rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
             <div>
-              <AdminLabel>Property website URLs</AdminLabel>
+              <AdminLabel>Extra reference URLs (House Guide AI)</AdminLabel>
               <p className="text-xs text-slate-500 mt-0.5 mb-2">
-                Airbnb, Booking, your own site — pages the AI can learn from.
+                Airbnb, Booking, docs — used to train the House Guide. The guest globe button uses
+                Website URL above.
               </p>
             </div>
             {referenceUrlRows.map((url, index) => {
@@ -648,12 +650,29 @@ export default function PropertyWizardListingStep({
       <div className="rounded-3xl border border-slate-100 bg-white p-5 sm:p-6 space-y-4">
         <div className="flex items-center gap-2 text-slate-800 font-bold">
           <MessageCircle size={18} className="text-sky-600" />
-          Guest Wi‑Fi &amp; WhatsApp
+          Guest Wi‑Fi, website &amp; WhatsApp
         </div>
         <p className="text-sm text-slate-500 -mt-1">
-          Shown to guests on the portal — network login and a direct WhatsApp contact button.
+          Shown to guests on the portal — website globe button, Wi‑Fi login, and WhatsApp contact.
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="md:col-span-2">
+            <AdminLabel htmlFor="listingUrl">Website URL (globe button)</AdminLabel>
+            <div className="relative">
+              <Globe className="absolute left-3 top-2.5 text-gray-400" size={18} />
+              <AdminInput
+                id="listingUrl"
+                type="url"
+                value={value.listingUrl}
+                onChange={(e) => patch({ listingUrl: e.target.value })}
+                placeholder="https://your-property-site.com"
+                className="pl-10"
+              />
+            </div>
+            <p className="text-xs text-gray-500 mt-1">
+              Opens when guests tap the globe icon on the portal. Leave blank to hide it.
+            </p>
+          </div>
           <div>
             <AdminLabel htmlFor="wifiName">WiFi Name</AdminLabel>
             <AdminInput

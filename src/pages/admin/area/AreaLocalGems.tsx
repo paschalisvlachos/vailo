@@ -1003,6 +1003,15 @@ export default function AreaLocalGems() {
                               <ImageIcon size={16} />
                             </div>
                           }
+                          onMirrored={(firebaseUrl) => {
+                            if (!firebaseUrl) return;
+                            void updateDoc(
+                              doc(db, 'countries', decodedCountry, 'areas', areaId, 'localGems', gem.id),
+                              { photoUrl: firebaseUrl }
+                            ).catch(() => {
+                              /* best-effort persist */
+                            });
+                          }}
                         />
                       ) : (
                         <div className="h-full w-full flex items-center justify-center text-gray-300">

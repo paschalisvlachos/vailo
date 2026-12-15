@@ -4,9 +4,16 @@ const admin = require("firebase-admin");
 const logger = require("firebase-functions/logger");
 const { recordPlacesApiCall } = require("./placesApiUsage");
 
+/** Bare Places API (New) photo resource name: places/ChIJ…/photos/Ab43… */
+function isPlacesPhotoResourceName(url) {
+  if (typeof url !== "string" || !url.trim()) return false;
+  return /^places\/[^/]+\/photos\/[^/?#]+$/i.test(url.trim());
+}
+
 /** True when loading this URL in a browser bills Google Place Photos or is a fragile Google CDN photo. */
 function isGooglePlacesPhotoUrl(url) {
   if (typeof url !== "string" || !url.trim()) return false;
+  if (isPlacesPhotoResourceName(url)) return true;
   try {
     const parsed = new URL(url.trim());
     const host = parsed.hostname.toLowerCase();
@@ -89,10 +96,12 @@ function placePhotoStoragePath({
   return null;
 }
 
-/** Resource name from a Places API (New) photo media URL, e.g. places/ChIJ…/photos/Ab43… */
+/** Resource name from a Places API (New) photo media URL or bare resource name. */
 function parsePlacesPhotoResourceName(url) {
+  const trimmed = String(url || "").trim();
+  if (isPlacesPhotoResourceName(trimmed)) return trimmed;
   try {
-    const parsed = new URL(String(url || "").trim());
+    const parsed = new URL(trimmed);
     if (parsed.hostname.toLowerCase() !== "places.googleapis.com") return null;
     const match = parsed.pathname.match(/\/v1\/(places\/[^/]+\/photos\/[^/]+)\/media/i);
     return match ? match[1] : null;
@@ -205,6 +214,7 @@ async function ensureStoredPlacePhoto(googlePhotoUrl, storagePathArg, apiKeyArg)
       }
     })();
     if (
+      isPlacesPhotoResourceName(trimmed) ||
       host === "places.googleapis.com" ||
       host === "maps.googleapis.com"
     ) {
@@ -242,6 +252,7 @@ async function ensureStoredPlacePhoto(googlePhotoUrl, storagePathArg, apiKeyArg)
 
 module.exports = {
   isGooglePlacesPhotoUrl,
+  isPlacesPhotoResourceName,
   isFirebaseStoragePhotoUrl,
   placePhotoStoragePath,
   ensureStoredPlacePhoto,

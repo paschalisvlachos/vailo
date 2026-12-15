@@ -4,9 +4,9 @@ export function isEphemeralPhotoUrl(url: unknown): boolean {
   return typeof url === 'string' && url.trim().startsWith('blob:');
 }
 
-/** Extract ChIJ… place id from a Places API (New) photo media URL. */
+/** Extract ChIJ… place id from a Places API (New) photo media URL or bare resource name. */
 export function extractGooglePlaceIdFromPhotoUrl(url: string): string | null {
-  const match = url.match(/\/places\/(ChIJ[A-Za-z0-9_-]+)\/photos\//i);
+  const match = String(url || '').match(/(?:^|\/)places\/(ChIJ[A-Za-z0-9_-]+)\/photos\//i);
   return match?.[1] || null;
 }
 

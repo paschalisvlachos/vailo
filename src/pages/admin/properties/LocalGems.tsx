@@ -902,6 +902,29 @@ export default function LocalGems() {
                                 propertyTypeId: selectedTypeId,
                                 propertyGemId: gem.id,
                               }}
+                              fallback={
+                                <div className="h-10 w-10 rounded-lg bg-gray-50 flex items-center justify-center mr-3 border border-[#e1e1e1] shrink-0">
+                                  <ImageIcon size={16} className="text-gray-400" />
+                                </div>
+                              }
+                              onMirrored={(firebaseUrl) => {
+                                if (!propertyId || !selectedTypeId || !firebaseUrl) return;
+                                // Persist repaired Storage URL so we stop re-mirroring every visit.
+                                void updateDoc(
+                                  doc(
+                                    db,
+                                    'properties',
+                                    propertyId,
+                                    'propertyTypes',
+                                    selectedTypeId,
+                                    'localGems',
+                                    gem.id
+                                  ),
+                                  { photoUrl: firebaseUrl }
+                                ).catch(() => {
+                                  /* best-effort persist */
+                                });
+                              }}
                             />
                           ) : (
                             <div className="h-10 w-10 rounded-lg bg-gray-50 flex items-center justify-center mr-3 border border-[#e1e1e1] shrink-0">

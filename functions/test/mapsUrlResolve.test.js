@@ -41,6 +41,14 @@ describe("mapsUrlResolve helpers", () => {
     );
   });
 
+  it("extracts ChIJ from /maps/place/?q=place_id:… deep links", () => {
+    expect(
+      extractPlaceIdFromMapsUrl(
+        "https://www.google.com/maps/place/?q=place_id:ChIJWyVbheLBnBQRYyZ5bTyU3jM"
+      )
+    ).toBe("ChIJWyVbheLBnBQRYyZ5bTyU3jM");
+  });
+
   it("scores place URLs higher than consent / short links", () => {
     expect(scoreMapsUrlCandidate(FULL_PLACE_URL)).toBeGreaterThan(
       scoreMapsUrlCandidate(SHORT_URL)

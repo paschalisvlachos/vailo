@@ -1,4 +1,11 @@
-import { useEffect, useState, type ImgHTMLAttributes, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ImgHTMLAttributes,
+  type ReactNode,
+} from 'react';
 import {
   isGoogleCdnPlacePhotoUrl,
   isGooglePlacesPhotoUrl,
@@ -29,10 +36,19 @@ type Props = Omit<ImgHTMLAttributes<HTMLImageElement>, 'src'> & {
   fallback?: ReactNode;
 };
 
+/** Google hotlinks that cannot reliably load in <img> (403 / metered). */
+function needsForcedMirror(url: string): boolean {
+  return (
+    isPlacesApiMediaPhotoUrl(url) ||
+    isPlacesPhotoResourceName(url) ||
+    isGoogleCdnPlacePhotoUrl(url)
+  );
+}
+
 /**
- * Renders place photos reliably:
- * - Places API media URLs are mirrored to Firebase Storage before display (cannot load in <img>).
- * - Google CDN / grass-cs URLs show immediately with referrerPolicy=no-referrer, and mirror in the background.
+ * Renders place photos from Firebase Storage when needed.
+ * Google CDN / Places media URLs are mirrored (queued, viewport-aware) so large
+ * area lists do not stampede Cloud Functions.
  */
 export default function MirroredPhotoImg({
   src,
@@ -45,15 +61,71 @@ export default function MirroredPhotoImg({
   const [displaySrc, setDisplaySrc] = useState(() => {
     const trimmed = String(src || '').trim();
     if (!trimmed) return '';
-    // Places API media / bare resource names never work in <img>; wait for mirror.
-    if (isPlacesApiMediaPhotoUrl(trimmed) || isPlacesPhotoResourceName(trimmed)) return '';
+    if (needsForcedMirror(trimmed)) return '';
     return trimmed;
   });
   const [showFallback, setShowFallback] = useState(false);
   const [isMirroring, setIsMirroring] = useState(false);
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+  const onMirroredRef = useRef(onMirrored);
+  onMirroredRef.current = onMirrored;
+  const mirrorContextRef = useRef(mirrorContext);
+  mirrorContextRef.current = mirrorContext;
+  const mirrorStartedForSrc = useRef('');
+
+  const runMirror = useCallback((trimmed: string) => {
+    if (!trimmed || mirrorStartedForSrc.current === trimmed) return;
+    mirrorStartedForSrc.current = trimmed;
+
+    const cached = getCachedMirrorResult(trimmed);
+    if (cached) {
+      setDisplaySrc(cached);
+      setIsMirroring(false);
+      setShowFallback(false);
+      onMirroredRef.current?.(cached);
+      return;
+    }
+    if (cached === null) {
+      setIsMirroring(false);
+      setShowFallback(true);
+      return;
+    }
+
+    setIsMirroring(true);
+    setShowFallback(false);
+
+    const ctx = mirrorContextRef.current;
+    const googlePlaceId = ctx?.googlePlaceId || extractGooglePlaceIdFromPhotoUrl(trimmed);
+
+    void mirrorPlacePhotoUrl({
+      photoUrl: trimmed,
+      country: ctx?.country,
+      areaId: ctx?.areaId,
+      docId: ctx?.docId,
+      googlePlaceId,
+      propertyId: ctx?.propertyId,
+      propertyTypeId: ctx?.propertyTypeId,
+      propertyGemId: ctx?.propertyGemId,
+    })
+      .then((mirrored) => {
+        setIsMirroring(false);
+        if (mirrored && !isGooglePlacesPhotoUrl(mirrored)) {
+          setDisplaySrc(mirrored);
+          setShowFallback(false);
+          onMirroredRef.current?.(mirrored);
+          return;
+        }
+        setShowFallback(true);
+      })
+      .catch(() => {
+        setIsMirroring(false);
+        setShowFallback(true);
+      });
+  }, []);
 
   useEffect(() => {
     const trimmed = String(src || '').trim();
+    mirrorStartedForSrc.current = '';
     setShowFallback(false);
     setIsMirroring(false);
 
@@ -63,65 +135,35 @@ export default function MirroredPhotoImg({
     }
 
     const cached = getCachedMirrorResult(trimmed);
-    if (cached !== undefined) {
-      if (cached) {
-        setDisplaySrc(cached);
-        return;
-      }
-      // Prior mirror failed — still try CDN URLs with no-referrer; API media has no recovery.
-      if (isPlacesApiMediaPhotoUrl(trimmed) || isPlacesPhotoResourceName(trimmed)) {
-        setDisplaySrc('');
-        setShowFallback(true);
-        return;
-      }
+    if (cached) {
+      setDisplaySrc(cached);
+      return;
+    }
+
+    if (!needsForcedMirror(trimmed)) {
       setDisplaySrc(trimmed);
       return;
     }
 
-    if (!isGooglePlacesPhotoUrl(trimmed) && !isPlacesPhotoResourceName(trimmed)) {
-      setDisplaySrc(trimmed);
+    // Must mirror — wait until near viewport (large Chania lists).
+    setDisplaySrc('');
+    const el = rootRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      runMirror(trimmed);
       return;
     }
 
-    // CDN / grass-cs: show immediately (no-referrer), mirror in background.
-    // Places API media / resource names: blank until mirror finishes.
-    const canShowDirect = isGoogleCdnPlacePhotoUrl(trimmed);
-    setDisplaySrc(canShowDirect ? trimmed : '');
-    setIsMirroring(!canShowDirect);
-
-    let cancelled = false;
-    const googlePlaceId =
-      mirrorContext?.googlePlaceId || extractGooglePlaceIdFromPhotoUrl(trimmed);
-
-    mirrorPlacePhotoUrl({
-      photoUrl: trimmed,
-      country: mirrorContext?.country,
-      areaId: mirrorContext?.areaId,
-      docId: mirrorContext?.docId,
-      googlePlaceId,
-      propertyId: mirrorContext?.propertyId,
-      propertyTypeId: mirrorContext?.propertyTypeId,
-      propertyGemId: mirrorContext?.propertyGemId,
-    })
-      .then((mirrored) => {
-        if (cancelled) return;
-        setIsMirroring(false);
-        if (mirrored && !isGooglePlacesPhotoUrl(mirrored)) {
-          setDisplaySrc(mirrored);
-          onMirrored?.(mirrored);
-        } else if (!canShowDirect) {
-          setShowFallback(true);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          runMirror(trimmed);
+          observer.disconnect();
         }
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setIsMirroring(false);
-        if (!canShowDirect) setShowFallback(true);
-      });
-
-    return () => {
-      cancelled = true;
-    };
+      },
+      { rootMargin: '240px 0px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [
     src,
     mirrorContext?.country,
@@ -131,26 +173,37 @@ export default function MirroredPhotoImg({
     mirrorContext?.propertyId,
     mirrorContext?.propertyTypeId,
     mirrorContext?.propertyGemId,
+    runMirror,
   ]);
 
   if (!src || showFallback) {
-    return <>{fallback}</>;
+    return <span ref={rootRef}>{fallback}</span>;
   }
 
   if (isMirroring || !displaySrc) {
-    return <>{fallback}</>;
+    return <span ref={rootRef}>{fallback}</span>;
   }
 
-  // Google CDN photos need no-referrer; partner/WP hotlinks often require a normal referrer.
-  const needsNoReferrer = isGooglePlacesPhotoUrl(displaySrc) || isGoogleCdnPlacePhotoUrl(displaySrc);
+  const needsNoReferrer =
+    isGooglePlacesPhotoUrl(displaySrc) || isGoogleCdnPlacePhotoUrl(displaySrc);
 
   return (
-    <img
-      {...imgProps}
-      src={displaySrc}
-      alt={alt}
-      {...(needsNoReferrer ? { referrerPolicy: 'no-referrer' as const } : {})}
-      onError={() => setShowFallback(true)}
-    />
+    <span ref={rootRef} className="contents">
+      <img
+        {...imgProps}
+        src={displaySrc}
+        alt={alt}
+        {...(needsNoReferrer ? { referrerPolicy: 'no-referrer' as const } : {})}
+        onError={() => {
+          const trimmed = String(src || '').trim();
+          if (trimmed && needsForcedMirror(trimmed)) {
+            setDisplaySrc('');
+            runMirror(trimmed);
+            return;
+          }
+          setShowFallback(true);
+        }}
+      />
+    </span>
   );
 }

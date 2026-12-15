@@ -52,9 +52,12 @@ import { ensurePersistablePhotoUrl } from '../../../lib/adminPhotoUrl';
 import MirroredPhotoImg from '../../../components/shared/MirroredPhotoImg';
 import { dedupeAlternateTitles } from '../../../lib/alternateTitles';
 import { colorForGemCategory } from '../../../lib/areaLocalGemsMap';
+import { bareGooglePlaceId, extractPlaceIdFromMapsUrl } from '../../../lib/geocoding';
 
 function areaGemRowClass(index: number): string {
-  return index % 2 === 0 ? 'bg-white' : 'bg-gray-50/90';
+  return index % 2 === 0
+    ? 'bg-white hover:bg-vailo-teal/[0.03] transition-colors'
+    : 'bg-gray-50/80 hover:bg-vailo-teal/[0.04] transition-colors';
 }
 
 function gemMatchesSearch(gem: { name?: string }, query: string): boolean {
@@ -94,6 +97,7 @@ export default function AreaLocalGems() {
     latitude: '',
     longitude: '',
     googleMapsUrl: '',
+    googlePlaceId: '',
     photoUrl: '',
     isDailyTrip: false,
     suggestedByVailo: false,
@@ -330,6 +334,7 @@ export default function AreaLocalGems() {
         description: primaryDescription,
         latitude: googleData.latitude?.toString() || prev.latitude,
         longitude: googleData.longitude?.toString() || prev.longitude,
+        googlePlaceId: googleData.googlePlaceId || prev.googlePlaceId,
         photoUrl: googleData.photoUrl || '',
       }));
       localeEditor.applyPrimaryFields({
@@ -404,6 +409,7 @@ export default function AreaLocalGems() {
         latitude: formData.latitude,
         longitude: formData.longitude,
         googleMapsUrl: formData.googleMapsUrl,
+        googlePlaceId: String(formData.googlePlaceId || '').trim() || null,
         photoUrl: finalPhotoUrl,
         isDailyTrip: Boolean(formData.isDailyTrip),
         suggestedByVailo: Boolean(formData.suggestedByVailo),
@@ -491,6 +497,7 @@ export default function AreaLocalGems() {
       ...gem,
       categories: normalized,
       category: normalized[0] || '',
+      googlePlaceId: String(gem.googlePlaceId || ''),
       isDailyTrip: Boolean(gem.isDailyTrip),
       suggestedByVailo: Boolean(gem.suggestedByVailo),
       alternateTitlesText: Array.isArray(gem.alternateTitles)
@@ -752,7 +759,26 @@ export default function AreaLocalGems() {
         <div className="flex flex-col sm:flex-row items-start gap-4">
           <div className="w-full sm:w-40 h-28 rounded-xl border-2 border-dashed border-gray-300 overflow-hidden bg-gray-50 flex items-center justify-center shrink-0">
             {imagePreview ? (
-              <img src={imagePreview} alt="Preview" className="w-full h-full object-cover" />
+              <MirroredPhotoImg
+                src={imagePreview}
+                alt="Preview"
+                className="w-full h-full object-cover"
+                mirrorContext={{
+                  country: decodedCountry,
+                  areaId,
+                  docId: editingGemId || undefined,
+                  googlePlaceId:
+                    bareGooglePlaceId(formData.googlePlaceId) ||
+                    extractPlaceIdFromMapsUrl(formData.googleMapsUrl) ||
+                    undefined,
+                }}
+                fallback={
+                  <div className="text-gray-400 flex flex-col items-center">
+                    <ImageIcon size={22} className="mb-1" />
+                    <span className="text-xs font-medium">Loading…</span>
+                  </div>
+                }
+              />
             ) : (
               <div className="text-gray-400 flex flex-col items-center">
                 <ImageIcon size={22} className="mb-1" />
@@ -765,7 +791,7 @@ export default function AreaLocalGems() {
               type="file"
               accept="image/*"
               onChange={handleImageChange}
-              className="block w-full text-sm text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-orange-50 file:text-orange-700 hover:file:bg-orange-100 cursor-pointer"
+              className="block w-full text-sm text-gray-500 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-vailo-teal/10 file:text-vailo-teal hover:file:bg-vailo-teal/15 cursor-pointer"
             />
             <p className="text-xs text-gray-500 mt-2">
               Uploading manually will override the Google Maps photo.
@@ -797,13 +823,13 @@ export default function AreaLocalGems() {
 
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
-          <h2 className="text-xl sm:text-2xl font-bold text-gray-900 flex items-center">
-            <Map className="mr-2.5 text-orange-600 shrink-0" size={26} />
+          <h2 className="text-xl sm:text-2xl font-bold text-vailo-dark flex items-center">
+            <Map className="mr-2.5 text-vailo-teal shrink-0" size={26} />
             Master Local Gems
           </h2>
           <p className="text-sm text-gray-500 mt-1.5">
-            Global gems for{' '}
-            <span className="font-bold text-orange-700">
+            Shared gems for{' '}
+            <span className="font-semibold text-vailo-teal">
               {decodedArea}, {decodedCountry}
             </span>
           </p>
@@ -813,7 +839,7 @@ export default function AreaLocalGems() {
             type="button"
             onClick={handleSyncPropertyGems}
             disabled={isSyncingPropertyGems}
-            className="flex items-center justify-center px-4 py-2.5 bg-white border border-orange-200 text-orange-800 text-sm font-bold rounded-lg hover:bg-orange-50 transition-colors shadow-sm w-full sm:w-auto disabled:opacity-60"
+            className="flex items-center justify-center px-4 py-2.5 bg-white border border-vailo-teal/20 text-vailo-teal text-sm font-bold rounded-xl hover:bg-vailo-teal/5 transition-colors shadow-sm w-full sm:w-auto disabled:opacity-60"
           >
             {isSyncingPropertyGems ? (
               <Loader2 size={18} className="mr-2 animate-spin" />
@@ -838,10 +864,10 @@ export default function AreaLocalGems() {
           <button
             type="button"
             onClick={() => setShowGemsMap((v) => !v)}
-            className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:border-orange-300 hover:bg-orange-50 hover:text-orange-800"
+            className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-sm font-semibold text-gray-700 shadow-sm transition hover:border-vailo-teal/40 hover:bg-vailo-teal/5 hover:text-vailo-teal"
             aria-expanded={showGemsMap}
           >
-            <Map size={16} className="text-orange-600" aria-hidden />
+            <Map size={16} className="text-vailo-teal" aria-hidden />
             {showGemsMap ? 'Hide map' : 'Show map'}
             {showGemsMap ? (
               <ChevronUp size={16} className="text-gray-400" aria-hidden />
@@ -967,25 +993,30 @@ export default function AreaLocalGems() {
           }
         />
       ) : (
-        <AdminCard className="overflow-hidden">
-          <div className="hidden lg:grid lg:grid-cols-[2.5rem_1fr_10rem_5rem_5rem] gap-3 px-4 py-2 bg-gray-50 border-b border-gray-200/80 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
+        <AdminCard className="overflow-hidden border-gray-200/80 shadow-sm">
+          <div className="hidden lg:grid lg:grid-cols-[3.5rem_1fr_11rem_5rem_6rem] gap-3 px-4 py-2.5 bg-gradient-to-r from-gray-50 to-white border-b border-gray-200/80 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
             <span />
             <span>Place</span>
             <span>Categories</span>
             <span>Rating</span>
             <span className="text-right">Actions</span>
           </div>
-          <ul className="divide-y divide-gray-200/80">
+          <ul className="divide-y divide-gray-100">
             {filteredGems.map((gem, index) => {
               const gemCats = gemCategoryPrimaries(
                 gem,
                 categoryCatalogDocs,
                 localeSettings.primaryLocale
               );
+              const photoFallback = (
+                <div className="h-full w-full flex items-center justify-center bg-gradient-to-br from-vailo-teal/10 to-gray-100 text-vailo-teal/40">
+                  <ImageIcon size={18} />
+                </div>
+              );
               return (
                 <li key={gem.id} className={areaGemRowClass(index)}>
-                  <div className="flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-2 sm:py-2.5 min-h-[52px]">
-                    <div className="h-10 w-10 sm:h-11 sm:w-11 rounded-lg bg-gray-100 overflow-hidden shrink-0 border border-gray-100">
+                  <div className="flex items-center gap-3 sm:gap-4 px-3 sm:px-4 py-3 min-h-[64px]">
+                    <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl bg-gray-100 overflow-hidden shrink-0 border border-gray-200/80 shadow-sm ring-1 ring-black/[0.03]">
                       {gem.photoUrl ? (
                         <MirroredPhotoImg
                           src={gem.photoUrl}
@@ -996,17 +1027,24 @@ export default function AreaLocalGems() {
                             country: decodedCountry,
                             areaId,
                             docId: gem.id,
-                            googlePlaceId: gem.googlePlaceId,
+                            googlePlaceId:
+                              bareGooglePlaceId(gem.googlePlaceId) ||
+                              extractPlaceIdFromMapsUrl(gem.googleMapsUrl) ||
+                              undefined,
                           }}
-                          fallback={
-                            <div className="h-full w-full flex items-center justify-center text-gray-300">
-                              <ImageIcon size={16} />
-                            </div>
-                          }
+                          fallback={photoFallback}
                           onMirrored={(firebaseUrl) => {
                             if (!firebaseUrl) return;
                             void updateDoc(
-                              doc(db, 'countries', decodedCountry, 'areas', areaId, 'localGems', gem.id),
+                              doc(
+                                db,
+                                'countries',
+                                decodedCountry,
+                                'areas',
+                                areaId,
+                                'localGems',
+                                gem.id
+                              ),
                               { photoUrl: firebaseUrl }
                             ).catch(() => {
                               /* best-effort persist */
@@ -1014,35 +1052,33 @@ export default function AreaLocalGems() {
                           }}
                         />
                       ) : (
-                        <div className="h-full w-full flex items-center justify-center text-gray-300">
-                          <ImageIcon size={16} />
-                        </div>
+                        photoFallback
                       )}
                     </div>
 
-                    <div className="flex-1 min-w-0 lg:grid lg:grid-cols-[1fr_10rem_5rem] lg:gap-3 lg:items-center">
+                    <div className="flex-1 min-w-0 lg:grid lg:grid-cols-[1fr_11rem_5rem] lg:gap-3 lg:items-center">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="font-semibold text-sm text-gray-900 truncate">
+                          <span className="font-semibold text-sm text-vailo-dark truncate">
                             {gem.name}
                           </span>
                           {gem.isDailyTrip && (
-                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-vailo-teal/10 text-vailo-teal">
+                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-vailo-teal/10 text-vailo-teal border border-vailo-teal/15">
                               Day trip
                             </span>
                           )}
                           {gem.suggestedByVailo && (
-                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-vailo-gold/15 text-vailo-dark">
+                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-vailo-gold/15 text-vailo-dark border border-vailo-gold/20">
                               Vailo
                             </span>
                           )}
                           {gem.insertedByLabel && (
-                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">
+                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-100">
                               {gem.insertedByLabel}
                             </span>
                           )}
                         </div>
-                        <p className="text-[11px] text-gray-400 truncate mt-0.5 lg:hidden">
+                        <p className="text-[11px] text-gray-500 truncate mt-0.5 lg:hidden">
                           {gemCats.join(', ') || 'Uncategorized'}
                           {gem.rating ? ` · ★ ${gem.rating}` : ''}
                         </p>
@@ -1058,7 +1094,7 @@ export default function AreaLocalGems() {
                           gemCats.map((cat: string) => (
                             <span
                               key={cat}
-                              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-100 whitespace-nowrap"
+                              className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-vailo-teal/8 text-vailo-teal border border-vailo-teal/15 whitespace-nowrap"
                             >
                               {cat}
                             </span>
@@ -1068,14 +1104,14 @@ export default function AreaLocalGems() {
                         )}
                       </div>
 
-                      <span className="hidden lg:flex items-center gap-0.5 text-xs text-gray-600">
+                      <span className="hidden lg:flex items-center gap-0.5 text-xs font-medium text-gray-700 tabular-nums">
                         {gem.rating ? (
                           <>
-                            <Star size={11} className="text-yellow-500 fill-yellow-500" />
+                            <Star size={12} className="text-amber-400 fill-amber-400" />
                             {gem.rating}
                           </>
                         ) : (
-                          '—'
+                          <span className="text-gray-400">—</span>
                         )}
                       </span>
                     </div>
@@ -1087,7 +1123,7 @@ export default function AreaLocalGems() {
                           target="_blank"
                           rel="noopener noreferrer"
                           title="Open in Maps"
-                          className="p-1.5 rounded-lg text-gray-400 hover:text-vailo-teal hover:bg-vailo-teal/5 transition-colors"
+                          className="p-2 rounded-lg text-gray-400 hover:text-vailo-teal hover:bg-vailo-teal/5 transition-colors"
                         >
                           <ExternalLink size={15} />
                         </a>
@@ -1096,7 +1132,7 @@ export default function AreaLocalGems() {
                         type="button"
                         title="Edit"
                         onClick={() => handleEdit(gem)}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-vailo-teal hover:bg-vailo-teal/5 transition-colors"
+                        className="p-2 rounded-lg text-gray-400 hover:text-vailo-teal hover:bg-vailo-teal/5 transition-colors"
                       >
                         <Pencil size={15} />
                       </button>
@@ -1104,7 +1140,7 @@ export default function AreaLocalGems() {
                         type="button"
                         title="Delete"
                         onClick={() => handleDelete(gem.id, gem.name)}
-                        className="p-1.5 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                        className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                       >
                         <Trash2 size={15} />
                       </button>
@@ -1130,22 +1166,22 @@ export default function AreaLocalGems() {
             className="bg-white w-full sm:max-w-2xl lg:max-w-3xl max-h-[92dvh] sm:max-h-[min(90vh,880px)] flex flex-col rounded-t-2xl sm:rounded-2xl shadow-2xl animate-in fade-in slide-in-from-bottom-4 sm:zoom-in-95 duration-200"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="shrink-0 px-4 sm:px-6 py-4 border-b border-orange-100 bg-orange-50 flex items-start justify-between gap-3">
+            <div className="shrink-0 px-4 sm:px-6 py-4 border-b border-vailo-teal/15 bg-vailo-teal/5 flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3
                   id="local-gem-modal-title"
-                  className="text-lg font-bold text-orange-900 truncate"
+                  className="text-lg font-bold text-vailo-dark truncate"
                 >
                   {editingGemId ? 'Edit Local Gem' : 'Add New Local Gem'}
                 </h3>
-                <p className="text-xs text-orange-700/80 mt-0.5">
+                <p className="text-xs text-vailo-teal/80 mt-0.5">
                   {decodedArea}, {decodedCountry}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closeForm}
-                className="p-2 rounded-lg text-orange-600 hover:bg-orange-100 transition-colors shrink-0"
+                className="p-2 rounded-lg text-vailo-teal hover:bg-vailo-teal/10 transition-colors shrink-0"
                 aria-label="Close"
               >
                 <X size={20} />
@@ -1169,7 +1205,7 @@ export default function AreaLocalGems() {
                 type="submit"
                 form="local-gem-form"
                 disabled={isSubmitting || isUploadingImage}
-                className="w-full sm:w-auto flex items-center justify-center px-6 py-2.5 bg-gray-900 text-white text-sm font-bold rounded-xl hover:bg-black disabled:opacity-50 transition-colors shadow-md"
+                className="w-full sm:w-auto flex items-center justify-center px-6 py-2.5 bg-vailo-teal text-white text-sm font-bold rounded-xl hover:bg-vailo-teal-hover disabled:opacity-50 transition-colors shadow-md"
               >
                 {isSubmitting || isUploadingImage ? (
                   <Loader2 size={18} className="animate-spin mr-2" />

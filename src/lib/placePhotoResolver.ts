@@ -2,6 +2,7 @@ import { httpsCallable } from 'firebase/functions';
 import { cloudFunctions } from './firebase';
 import { normalizePlaceName } from './placeNameUtils';
 import { getCachedMirrorResult, setCachedMirrorResult } from './photoMirrorCache';
+import { enqueuePhotoMirror } from './photoMirrorQueue';
 
 /**
  * Bare Places API (New) photo resource name, e.g. places/ChIJ…/photos/Ab43…
@@ -110,7 +111,7 @@ export async function mirrorPlacePhotoUrl(params: MirrorPlacePhotoParams): Promi
   const existing = inFlightMirrors.get(cacheKey);
   if (existing) return existing;
 
-  const promise = (async () => {
+  const promise = enqueuePhotoMirror(async () => {
     try {
       const callable = httpsCallable(cloudFunctions, 'mirrorPlacePhoto');
       const result = await callable({
@@ -130,16 +131,23 @@ export async function mirrorPlacePhotoUrl(params: MirrorPlacePhotoParams): Promi
         !isGooglePlacesPhotoUrl(data.photoUrl.trim())
           ? data.photoUrl.trim()
           : '';
-      setCachedMirrorResult(cacheKey, mirrored || null);
-      if (requestUrl !== cacheKey) setCachedMirrorResult(requestUrl, mirrored || null);
+      if (mirrored) {
+        setCachedMirrorResult(cacheKey, mirrored);
+        if (requestUrl !== cacheKey) setCachedMirrorResult(requestUrl, mirrored);
+      } else if (!params.googlePlaceId && !isGoogleCdnPlacePhotoUrl(raw)) {
+        // Sticky-fail only when there is no place-id recovery path.
+        setCachedMirrorResult(cacheKey, null);
+      }
       return mirrored;
     } catch {
-      setCachedMirrorResult(cacheKey, null);
+      if (!params.googlePlaceId && !isGoogleCdnPlacePhotoUrl(raw)) {
+        setCachedMirrorResult(cacheKey, null);
+      }
       return '';
     } finally {
       inFlightMirrors.delete(cacheKey);
     }
-  })();
+  });
 
   inFlightMirrors.set(cacheKey, promise);
   return promise;

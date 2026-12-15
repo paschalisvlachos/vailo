@@ -716,8 +716,16 @@ export function extractPlaceIdFromMapsUrl(url?: string | null): string | null {
   const queryPlaceId = raw.match(/[?&]query_place_id=([^&]+)/i);
   if (queryPlaceId?.[1]) return bareGooglePlaceId(decodeURIComponent(queryPlaceId[1]));
 
+  // Deep links: /maps/place/?q=place_id:ChIJ… (colon, not equals)
+  const qPlaceId = raw.match(/[?&]q=place_id:([^&]+)/i);
+  if (qPlaceId?.[1]) return bareGooglePlaceId(decodeURIComponent(qPlaceId[1]));
+
   const placeIdParam = raw.match(/[?&]place_id=([^&]+)/i);
   if (placeIdParam?.[1]) return bareGooglePlaceId(decodeURIComponent(placeIdParam[1]));
+
+  // Bare place_id:ChIJ… anywhere in the URL / query string
+  const colonPlaceId = raw.match(/place_id[=:](ChIJ[\w-]+)/i);
+  if (colonPlaceId?.[1]) return colonPlaceId[1];
 
   const dataChij = raw.match(/!1s(ChIJ[\w-]+)/i);
   if (dataChij?.[1]) return dataChij[1];

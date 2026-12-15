@@ -884,6 +884,42 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
       }
 
       const session = event.data.object;
+
+      // Agency listing-capacity top-ups (capacity − free) share this webhook endpoint.
+      if (String(session.metadata?.kind || "") === "agency_listing_capacity") {
+        try {
+          const {
+            fulfillAgencyListingCheckout,
+          } = require("./agencyListingCheckout");
+          const checkoutId =
+            session.metadata?.checkoutId || session.client_reference_id || "";
+          let checkoutDoc = {
+            id: checkoutId,
+            propertyId: session.metadata?.propertyId,
+          };
+          if (checkoutId) {
+            const checkoutSnap = await firestore
+              .collection("agencyListingCheckouts")
+              .doc(checkoutId)
+              .get();
+            if (checkoutSnap.exists) {
+              checkoutDoc = { id: checkoutSnap.id, ...checkoutSnap.data() };
+              if (checkoutDoc.status === "paid") {
+                res.status(200).json({ received: true, duplicate: true });
+                return;
+              }
+            }
+          }
+          await fulfillAgencyListingCheckout(firestore, logger, session, checkoutDoc);
+        } catch (err) {
+          logger.error("stripePlanWebhook agency listing fulfill failed", err);
+          res.status(500).json({ error: "Agency listing fulfillment failed" });
+          return;
+        }
+        res.status(200).json({ received: true, kind: "agency_listing_capacity" });
+        return;
+      }
+
       const purchaseId =
         session.metadata?.purchaseId || session.client_reference_id || "";
       if (!purchaseId) {

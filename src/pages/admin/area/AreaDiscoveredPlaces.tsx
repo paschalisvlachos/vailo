@@ -3,7 +3,6 @@ import { useAreaRouteParams } from '../../../hooks/useAreaRouteParams';
 import { collection, updateDoc, deleteDoc, doc, onSnapshot, writeBatch } from 'firebase/firestore';
 import { ai, db } from '../../../lib/firebase';
 import { getGenerativeModel } from 'firebase/ai';
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useToast } from '../../../context/ToastContext';
 import { adminPath } from '../../../lib/adminRoutes';
 import { httpsCallableMessage } from '../../../lib/callableError';
@@ -13,6 +12,7 @@ import {
   extractPlaceIdFromMapsUrl,
   extractPlaceIdFromPlacesPhotoUrl,
 } from '../../../lib/geocoding';
+import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
 import {
   compareDiscoveredPlaces,
   type CompareDiscoveredPlacesResult,
@@ -444,13 +444,14 @@ export default function AreaDiscoveredPlaces() {
   const getSelectedPlaces = (): DiscoveredPlace[] =>
     places.filter((p) => selectedIds.has(p.id) && !p.promotedToLocalGemId);
 
-  useEffect(() => {
+  const changeFilter = (next: 'needsReview' | 'reviewed' | 'hidden') => {
+    setFilter(next);
     setSelectedIds(new Set());
     setCompareOpen(false);
     setCompareResult(null);
     setMergeOpen(false);
     setMergePlan(null);
-  }, [filter]);
+  };
 
   const toggleSelected = (placeId: string) => {
     setSelectedIds((prev) => {
@@ -697,34 +698,21 @@ export default function AreaDiscoveredPlaces() {
       photoUrl?: string | null;
     }
   ) {
-    const functions = getFunctions();
-    const getGooglePlaceDetails = httpsCallable(functions, 'getGooglePlaceDetails');
     const resolvedPlaceId =
       bareGooglePlaceId(opts.googlePlaceId) ||
       extractPlaceIdFromPlacesPhotoUrl(opts.photoUrl) ||
       extractPlaceIdFromMapsUrl(url);
-    const result = await getGooglePlaceDetails({
-      searchQuery: url.trim(),
+    const googleData = await fetchGooglePlaceDetailsFromMapsUrl({
+      mapsUrl: url.trim(),
       area: decodedArea,
       skipPhoto: opts.hasExistingPhoto,
       fallbackName: opts.placeNameFallback || undefined,
-      biasLat: parseCoord(opts.biasLat) ?? undefined,
-      biasLng: parseCoord(opts.biasLng) ?? undefined,
+      biasLat: parseCoord(opts.biasLat),
+      biasLng: parseCoord(opts.biasLng),
       googlePlaceId: resolvedPlaceId ?? undefined,
       photoUrl: opts.photoUrl ?? undefined,
       usageCaller: PLACES_USAGE_CALLER.areaDiscoveredPlaces,
     });
-    const googleData = result.data as {
-      name?: string;
-      rating?: number | null;
-      description?: string;
-      category?: string;
-      latitude?: number | null;
-      longitude?: number | null;
-      photoUrl?: string | null;
-      googleMapsUrl?: string | null;
-      googlePlaceId?: string | null;
-    };
 
     let matchedCategory = '';
     const gType = googleData.category?.toLowerCase() || '';
@@ -1243,7 +1231,7 @@ export default function AreaDiscoveredPlaces() {
         <div className="flex flex-wrap gap-1 p-0.5 bg-white rounded-lg border border-gray-100 shadow-sm w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setFilter('needsReview')}
+            onClick={() => changeFilter('needsReview')}
             className={`flex-1 sm:flex-none px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               filter === 'needsReview'
                 ? 'bg-vailo-teal text-white'
@@ -1254,7 +1242,7 @@ export default function AreaDiscoveredPlaces() {
           </button>
           <button
             type="button"
-            onClick={() => setFilter('reviewed')}
+            onClick={() => changeFilter('reviewed')}
             className={`flex-1 sm:flex-none px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               filter === 'reviewed'
                 ? 'bg-vailo-teal text-white'
@@ -1265,7 +1253,7 @@ export default function AreaDiscoveredPlaces() {
           </button>
           <button
             type="button"
-            onClick={() => setFilter('hidden')}
+            onClick={() => changeFilter('hidden')}
             className={`flex-1 sm:flex-none px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               filter === 'hidden'
                 ? 'bg-vailo-teal text-white'

@@ -35,6 +35,7 @@ import {
 } from './mapEssentialsToHouseGuide';
 import { buildListingOnboardingSeedText, type WizardListingDraft } from './wizardListingOnboarding';
 import { pasteGemsToListing } from './propertyGemCopy';
+import { hasPendingListingPayment } from './listingBilling';
 import { db } from './firebase';
 
 export type CreatePropertyFromAddDraftInput = {
@@ -172,14 +173,37 @@ export async function createPropertyFromAddDraft(
   let propertyId: string;
   let propertySlug: string;
 
-  const existingPropertyId = String(input.existingPropertyId || '').trim();
-  if (existingPropertyId) {
-    const shellSnap = await getDoc(doc(db, 'properties', existingPropertyId));
+  const assertAgencyAllowsNewListing = async (agencyPropertyId: string) => {
+    const shellSnap = await getDoc(doc(db, 'properties', agencyPropertyId));
     if (!shellSnap.exists()) {
       throw new Error('Selected parent property was not found.');
     }
+    const shellData = shellSnap.data() || {};
+    const existingTypesSnap = await getDocs(
+      collection(db, 'properties', agencyPropertyId, 'propertyTypes')
+    );
+    const existingListings = existingTypesSnap.docs.map((typeDoc) => ({
+      id: typeDoc.id,
+      createdAt: typeDoc.data()?.createdAt || null,
+      billingStatus: typeDoc.data()?.billingStatus || null,
+    }));
+    if (
+      hasPendingListingPayment(
+        existingListings,
+        shellData.freeListings,
+        shellData.paidBillableSlots
+      )
+    ) {
+      throw new Error('Pay outstanding listing capacity before adding listings.');
+    }
+    return shellData;
+  };
+
+  const existingPropertyId = String(input.existingPropertyId || '').trim();
+  if (existingPropertyId) {
+    const shellData = await assertAgencyAllowsNewListing(existingPropertyId);
     propertyId = existingPropertyId;
-    propertySlug = formatGuestSlug(String(shellSnap.data()?.urlSlug || existingPropertyId));
+    propertySlug = formatGuestSlug(String(shellData.urlSlug || existingPropertyId));
   } else if (input.ownerId) {
     const shell = await resolveAgencyPortfolioShell({
       ownerId: input.ownerId,
@@ -187,6 +211,7 @@ export async function createPropertyFromAddDraft(
       country: listingDraft.country,
       areaName: ensuredArea.areaName,
     });
+    await assertAgencyAllowsNewListing(shell.id);
     propertyId = shell.id;
     propertySlug = shell.urlSlug;
   } else {

@@ -1,8 +1,11 @@
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { resolveGooglePlaceIdFromDetails } from './geocoding';
 import { ensurePersistablePhotoUrl } from './adminPhotoUrl';
 import { httpsCallableMessage } from './callableError';
 import { PLACES_USAGE_CALLER } from './placesApiUsageCallers';
+import {
+  fetchGooglePlaceDetailsFromMapsUrl,
+  placeNameFallbackFromMapsUrl,
+} from './mapsMagicFill';
 import {
   normalizeWizardReferenceUrls,
   referenceUrlRowsWithTrailingBlank,
@@ -193,45 +196,24 @@ export async function autofillListingFromGoogleMaps(
     throw new Error('Paste a Google Maps, maps.app.goo.gl, or share.google link first.');
   }
 
-  let placeNameFallback = '';
-  const nameMatch = url.match(/\/place\/([^/?@]+)/);
-  if (nameMatch?.[1]) {
-    placeNameFallback = decodeURIComponent(nameMatch[1].replace(/\+/g, ' '));
-  }
+  const placeNameFallback = placeNameFallbackFromMapsUrl(url);
 
   try {
-    const getGooglePlaceDetails = httpsCallable(getFunctions(), 'getGooglePlaceDetails', {
-      timeout: 120000,
-    });
-    const result = await getGooglePlaceDetails({
-      searchQuery: url,
+    const googleData = await fetchGooglePlaceDetailsFromMapsUrl({
+      mapsUrl: url,
       fallbackName: placeNameFallback,
       area: draft.city || draft.area || draft.country || '',
       usageCaller: PLACES_USAGE_CALLER.propertyTypes,
     });
-    const googleData = result.data as {
-      name?: string;
-      rating?: number;
-      googlePlaceId?: string;
-      latitude?: number;
-      longitude?: number;
-      websiteUri?: string;
-      photoUrl?: string;
-      googleMapsUrl?: string;
-      addressLine?: string;
-      area?: string;
-      city?: string;
-      postCode?: string;
-      country?: string;
-    };
 
-    let mirroredPhotoUrl = googleData.photoUrl;
+    let mirroredPhotoUrl: string | undefined = googleData.photoUrl || undefined;
     let warning: string | undefined;
     if (mirroredPhotoUrl) {
       try {
-        mirroredPhotoUrl = await ensurePersistablePhotoUrl(mirroredPhotoUrl, {
+        const persisted = await ensurePersistablePhotoUrl(mirroredPhotoUrl, {
           googlePlaceId: googleData.googlePlaceId,
         });
+        mirroredPhotoUrl = persisted || undefined;
       } catch {
         mirroredPhotoUrl = undefined;
         warning = 'Details loaded, but the Google photo could not be stored. Upload one later.';
@@ -332,6 +314,6 @@ export async function autofillListingFromGoogleMaps(
           ? serverMessage
           : 'This Maps link is a short cid= share link. Open it in your browser, wait for the place page, copy the address-bar URL (should contain /maps/place/), paste it here, then Auto-fill again.'
         : serverMessage;
-    throw new Error(message);
+    throw new Error(message, { cause: error });
   }
 }

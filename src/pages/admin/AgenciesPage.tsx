@@ -82,6 +82,7 @@ export default function AgenciesPage() {
     areaName: '',
     maxListingsMode: '' as '' | 'unlimited' | 'limited',
     maxListings: '1',
+    freeListings: '0',
     guestPortalAccessRequired: false,
     preArrivalCheckInEnabled: true,
     calendarSyncEnabled: false,
@@ -191,6 +192,7 @@ export default function AgenciesPage() {
       areaName: '',
       maxListingsMode: '',
       maxListings: '1',
+      freeListings: '0',
       guestPortalAccessRequired: false,
       preArrivalCheckInEnabled: true,
       calendarSyncEnabled: false,
@@ -227,6 +229,7 @@ export default function AgenciesPage() {
         areaName: form.areaName,
         maxListings:
           form.maxListingsMode === 'unlimited' ? 'unlimited' : form.maxListings,
+        freeListings: form.freeListings,
         guestPortalAccessRequired: form.guestPortalAccessRequired,
         preArrivalCheckInEnabled: form.preArrivalCheckInEnabled,
         calendarSyncEnabled: form.calendarSyncEnabled,
@@ -445,6 +448,22 @@ export default function AgenciesPage() {
             ) : (
               <div className="hidden md:block" />
             )}
+
+            <div>
+              <AdminLabel htmlFor="freeListings">Free listings (never billed)</AdminLabel>
+              <AdminInput
+                id="freeListings"
+                type="number"
+                min={0}
+                step={1}
+                value={form.freeListings}
+                onChange={(e) => setForm((prev) => ({ ...prev, freeListings: e.target.value }))}
+                placeholder="e.g. 3"
+              />
+              <p className="text-xs text-gray-500 mt-1.5">
+                Complimentary slots. Oldest listings stay free forever; the rest need payment.
+              </p>
+            </div>
 
             <div className="md:col-span-2 rounded-xl border border-gray-200 bg-vailo-surface-elevated/60 p-4 space-y-3">
               <p className="text-sm font-semibold text-vailo-dark">Guest experience defaults</p>

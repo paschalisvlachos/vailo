@@ -10,6 +10,9 @@ const LISTING_DOC_OMIT_KEYS = new Set([
   'updatedAt',
   'syncedBookings',
   'previousUrlSlugs',
+  // Billing marks are reassigned from the agency free-listings allowance.
+  'billingStatus',
+  'billingStatusUpdatedAt',
 ]);
 
 export type ClonePropertyListingResult = {

@@ -58,6 +58,7 @@ import {
   parseMaxListings,
   UNLIMITED_LISTINGS,
 } from '../../../lib/ownerListingQuota';
+import { parseFreeListings } from '../../../lib/listingBilling';
 
 interface OwnerOption {
   id: string;
@@ -83,6 +84,8 @@ type FormData = {
   preArrivalCheckInEnabled: boolean;
   /** '' | 'unlimited' | numeric string for limited capacity. */
   maxListings: string;
+  /** Complimentary listings that never bill. */
+  freeListings: string;
 };
 
 function maxListingsFormValue(raw: unknown): string {
@@ -106,6 +109,7 @@ function buildFormFromProperty(property: PropertyRecord): FormData {
     reservationSplitEnabled: property.reservationSplitEnabled === true,
     preArrivalCheckInEnabled: isPreArrivalCheckInEnabled(property),
     maxListings: maxListingsFormValue(property.maxListings),
+    freeListings: String(parseFreeListings(property.freeListings)),
   };
 }
 
@@ -441,6 +445,13 @@ export default function Overview({
           return;
         }
         propertyPatch.maxListings = capacity;
+        const freeCount = parseFreeListings(formData.freeListings);
+        if (freeCount > 0 && capacity !== UNLIMITED_LISTINGS && freeCount > capacity) {
+          toast.warning('Free listings cannot exceed max listing capacity.');
+          setIsSaving(false);
+          return;
+        }
+        propertyPatch.freeListings = freeCount;
       }
       if (canEditGuestExperience) {
         propertyPatch.calendarSyncEnabled = formData.calendarSyncEnabled;
@@ -757,6 +768,25 @@ export default function Overview({
                   ? ' Also syncs to the assigned agent/owner capacity when set.'
                   : null}
               </p>
+              {isPlatformAdmin ? (
+                <div>
+                  <AdminLabel htmlFor="freeListings">Free listings (never billed)</AdminLabel>
+                  <AdminInput
+                    id="freeListings"
+                    name="freeListings"
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={formData.freeListings}
+                    onChange={handleChange}
+                    placeholder="e.g. 3"
+                  />
+                  <p className="text-xs text-gray-500 mt-1.5">
+                    Oldest listings fill these slots and stay marked free forever. Extra listings
+                    show as pending payment until paid.
+                  </p>
+                </div>
+              ) : null}
               <div>
                 <p className="text-xs text-gray-500 mb-1">Location</p>
                 <p className="font-medium text-vailo-dark inline-flex items-center gap-1.5">
@@ -802,6 +832,12 @@ export default function Overview({
                   {formatMaxListingsLabel(property.maxListings) ||
                     formatMaxListingsLabel(assignedOwner?.maxListings) ||
                     'Not set'}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-gray-500 mb-1">Free listings</p>
+                <p className="font-medium text-vailo-dark">
+                  {parseFreeListings(property.freeListings)}
                 </p>
               </div>
               <div className="sm:col-span-2">

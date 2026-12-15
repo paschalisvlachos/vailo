@@ -1753,7 +1753,12 @@ exports.mirrorPlacePhoto = onCall(async (request) => {
       propertyGemId: propertyGemId || undefined,
     }) || undefined;
 
-  const mirrored = await ensureStoredPlacePhoto(photoUrl, storagePath, apiKey);
+  const mirrored = await ensureStoredPlacePhoto(
+    photoUrl,
+    storagePath,
+    apiKey,
+    googlePlaceId
+  );
   return { photoUrl: mirrored || null };
 });
 

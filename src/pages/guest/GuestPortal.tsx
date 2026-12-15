@@ -51,6 +51,7 @@ import { isGuestPortalAccessRequired, readGuestPortalSession, writeGuestPortalSe
 import { isPreArrivalPortalView, clearPreArrivalViewIntent } from '../../lib/guestPreArrival';
 import { isPreArrivalCheckInEnabled } from '../../lib/preArrivalSettings';
 import { isCalendarSyncEnabled } from '../../lib/icalSync';
+import { isListingBillingActive } from '../../lib/listingBilling';
 import {
   resetGuestPreArrivalCheckInCallable,
   validateGuestPortalSession,
@@ -774,6 +775,19 @@ function GuestPortalPage({
           }
           targetTypeId = typeMatch.id;
           targetTypeData = typeMatch.data;
+        }
+
+        if (
+          !isListingBillingActive(
+            targetTypeData?.billingStatus,
+            typeof propData.listingCapacityExpiresAt === 'string'
+              ? propData.listingCapacityExpiresAt
+              : null
+          )
+        ) {
+          setError('This listing is not active. Payment is required or the paid year has ended.');
+          setResolving(false);
+          return;
         }
 
         setTypeId(targetTypeId);

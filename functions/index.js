@@ -2747,6 +2747,13 @@ registerPlanPurchase({
   firebaseExports: exports,
 });
 
+const { registerAgencyListingCheckout } = require("./agencyListingCheckout");
+registerAgencyListingCheckout({
+  firestore,
+  logger,
+  firebaseExports: exports,
+});
+
 const { registerResendInbox } = require("./resendInbox");
 registerResendInbox({ firestore, logger, firebaseExports: exports });
 

@@ -26,6 +26,14 @@ export type PropertyRecord = {
   ownerId?: string;
   /** Max property listings allowed for this agency portfolio (−1 = unlimited). */
   maxListings?: number;
+  /** Complimentary listings that never bill (admin-granted). */
+  freeListings?: number;
+  /** Prepaid billable capacity (capacity − free); never includes free listings. */
+  paidBillableSlots?: number;
+  /** Start of the current paid year (ISO). */
+  listingCapacityPaidAt?: string;
+  /** End of the current paid year (ISO). */
+  listingCapacityExpiresAt?: string;
   listingUrl?: string;
   googleMapsUrl?: string;
   createdAt?: string;

@@ -3,7 +3,6 @@ import { useAreaRouteParams } from '../../../hooks/useAreaRouteParams';
 import { collection, updateDoc, deleteDoc, doc, onSnapshot, writeBatch } from 'firebase/firestore';
 import { ai, db } from '../../../lib/firebase';
 import { getGenerativeModel } from 'firebase/ai';
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { useToast } from '../../../context/ToastContext';
 import { adminPath } from '../../../lib/adminRoutes';
 import { httpsCallableMessage } from '../../../lib/callableError';
@@ -445,13 +444,14 @@ export default function AreaDiscoveredPlaces() {
   const getSelectedPlaces = (): DiscoveredPlace[] =>
     places.filter((p) => selectedIds.has(p.id) && !p.promotedToLocalGemId);
 
-  useEffect(() => {
+  const changeFilter = (next: 'needsReview' | 'reviewed' | 'hidden') => {
+    setFilter(next);
     setSelectedIds(new Set());
     setCompareOpen(false);
     setCompareResult(null);
     setMergeOpen(false);
     setMergePlan(null);
-  }, [filter]);
+  };
 
   const toggleSelected = (placeId: string) => {
     setSelectedIds((prev) => {
@@ -1231,7 +1231,7 @@ export default function AreaDiscoveredPlaces() {
         <div className="flex flex-wrap gap-1 p-0.5 bg-white rounded-lg border border-gray-100 shadow-sm w-full sm:w-auto">
           <button
             type="button"
-            onClick={() => setFilter('needsReview')}
+            onClick={() => changeFilter('needsReview')}
             className={`flex-1 sm:flex-none px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               filter === 'needsReview'
                 ? 'bg-vailo-teal text-white'
@@ -1242,7 +1242,7 @@ export default function AreaDiscoveredPlaces() {
           </button>
           <button
             type="button"
-            onClick={() => setFilter('reviewed')}
+            onClick={() => changeFilter('reviewed')}
             className={`flex-1 sm:flex-none px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               filter === 'reviewed'
                 ? 'bg-vailo-teal text-white'
@@ -1253,7 +1253,7 @@ export default function AreaDiscoveredPlaces() {
           </button>
           <button
             type="button"
-            onClick={() => setFilter('hidden')}
+            onClick={() => changeFilter('hidden')}
             className={`flex-1 sm:flex-none px-3 py-1.5 rounded-md text-xs font-semibold transition-all ${
               filter === 'hidden'
                 ? 'bg-vailo-teal text-white'

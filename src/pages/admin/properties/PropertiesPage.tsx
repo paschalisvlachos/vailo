@@ -43,6 +43,11 @@ import {
   hasConfiguredListingCapacity,
   summarizeListingCapacity,
 } from '../../../lib/ownerListingQuota';
+import {
+  isListingBillingLocked,
+  listingBillingBadge,
+  parseListingBillingStatus,
+} from '../../../lib/listingBilling';
 
 type ListingSort = 'title_asc' | 'name_desc';
 type ListingLayoutMode = 'rows' | 'boxes';
@@ -55,6 +60,7 @@ type AgencyShell = {
   ownerId?: string;
   urlSlug?: string;
   guestPortalAccessRequired?: boolean;
+  listingCapacityExpiresAt?: string;
 };
 
 type ListingRow = {
@@ -511,16 +517,35 @@ export default function PropertiesPage() {
             const listingKey = `${listing.propertyId}-${listing.id}`;
             const previewOpen = phonePreview?.listingKey === listingKey;
             const area = listing.area || listing.city;
+            const billingStatus = parseListingBillingStatus(listing.raw.billingStatus);
+            const periodActive = !agency?.listingCapacityExpiresAt
+              ? true
+              : new Date(agency.listingCapacityExpiresAt).getTime() > Date.now();
+            const billingBadge = listingBillingBadge(billingStatus, { periodActive });
+            const pendingLocked = isListingBillingLocked(
+              listing.raw.billingStatus,
+              agency?.listingCapacityExpiresAt
+            );
+            const pendingLockTitle = periodActive
+              ? 'Pay outstanding listing capacity before opening this listing'
+              : 'Paid year ended. Renew to reactivate this listing';
 
             return (
               <AdminCard
                 key={listingKey}
                 className={`overflow-hidden ${
-                  previewOpen ? 'ring-2 ring-vailo-teal/20 border-vailo-teal/40' : ''
+                  pendingLocked
+                    ? 'opacity-70'
+                    : previewOpen
+                      ? 'ring-2 ring-vailo-teal/20 border-vailo-teal/40'
+                      : ''
                 }`}
               >
                 <div className="flex">
-                  <div className="w-1.5 shrink-0 bg-vailo-teal" aria-hidden />
+                  <div
+                    className={`w-1.5 shrink-0 ${pendingLocked ? 'bg-amber-400' : 'bg-vailo-teal'}`}
+                    aria-hidden
+                  />
                   <div className="flex-1 min-w-0 p-4 flex flex-col lg:flex-row lg:items-center gap-4">
                     {listing.photoUrl ? (
                       <img
@@ -535,12 +560,28 @@ export default function PropertiesPage() {
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Link to={href} className="font-semibold text-vailo-teal hover:underline">
-                          {listing.propertyTypeName}
-                        </Link>
+                        {pendingLocked ? (
+                          <span
+                            className="font-semibold text-gray-500 cursor-not-allowed"
+                            title={pendingLockTitle}
+                          >
+                            {listing.propertyTypeName}
+                          </span>
+                        ) : (
+                          <Link to={href} className="font-semibold text-vailo-teal hover:underline">
+                            {listing.propertyTypeName}
+                          </Link>
+                        )}
                         {listing.internalRefCode ? (
                           <span className="text-xs font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md">
                             {listing.internalRefCode}
+                          </span>
+                        ) : null}
+                        {billingBadge ? (
+                          <span
+                            className={`inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded border ${billingBadge.className}`}
+                          >
+                            {billingBadge.label}
                           </span>
                         ) : null}
                       </div>
@@ -581,17 +622,27 @@ export default function PropertiesPage() {
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <Link
-                        to={href}
-                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark"
-                      >
-                        <Pencil size={14} className="mr-1.5" /> Edit
-                      </Link>
+                      {pendingLocked ? (
+                        <span
+                          className="flex items-center text-sm font-medium text-gray-400 cursor-not-allowed"
+                          title={pendingLockTitle}
+                        >
+                          <Pencil size={14} className="mr-1.5" /> Edit
+                        </span>
+                      ) : (
+                        <Link
+                          to={href}
+                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark"
+                        >
+                          <Pencil size={14} className="mr-1.5" /> Edit
+                        </Link>
+                      )}
                       {canMutateListing ? (
                         <button
                           type="button"
                           onClick={() => void handleClone(listing)}
-                          disabled={cloningId === listing.id}
+                          disabled={cloningId === listing.id || pendingLocked}
+                          title={pendingLocked ? pendingLockTitle : undefined}
                           className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
                         >
                           {cloningId === listing.id ? (
@@ -654,12 +705,28 @@ export default function PropertiesPage() {
             const listingKey = `${listing.propertyId}-${listing.id}`;
             const previewOpen = phonePreview?.listingKey === listingKey;
             const area = listing.area || listing.city;
+            const billingStatus = parseListingBillingStatus(listing.raw.billingStatus);
+            const periodActive = !agency?.listingCapacityExpiresAt
+              ? true
+              : new Date(agency.listingCapacityExpiresAt).getTime() > Date.now();
+            const billingBadge = listingBillingBadge(billingStatus, { periodActive });
+            const pendingLocked = isListingBillingLocked(
+              listing.raw.billingStatus,
+              agency?.listingCapacityExpiresAt
+            );
+            const pendingLockTitle = periodActive
+              ? 'Pay outstanding listing capacity before opening this listing'
+              : 'Paid year ended. Renew to reactivate this listing';
 
             return (
               <div
                 key={listingKey}
-                className={`border rounded-xl overflow-hidden hover:shadow-md transition-shadow bg-white flex flex-col ${
-                  previewOpen ? 'border-vailo-teal ring-2 ring-vailo-teal/15' : 'border-gray-200'
+                className={`border rounded-xl overflow-hidden bg-white flex flex-col ${
+                  pendingLocked
+                    ? 'border-amber-200 opacity-70'
+                    : previewOpen
+                      ? 'border-vailo-teal ring-2 ring-vailo-teal/15 hover:shadow-md transition-shadow'
+                      : 'border-gray-200 hover:shadow-md transition-shadow'
                 }`}
               >
                 {listing.photoUrl ? (
@@ -677,9 +744,23 @@ export default function PropertiesPage() {
                 )}
                 <div className="p-5 flex flex-col flex-1">
                   <div className="flex justify-between items-start gap-2 mb-2">
-                    <h4 className="font-bold text-gray-900 leading-snug">
-                      {listing.propertyTypeName}
-                    </h4>
+                    <div className="min-w-0">
+                      <h4
+                        className={`font-bold leading-snug ${
+                          pendingLocked ? 'text-gray-500' : 'text-gray-900'
+                        }`}
+                        title={pendingLocked ? pendingLockTitle : undefined}
+                      >
+                        {listing.propertyTypeName}
+                      </h4>
+                      {billingBadge ? (
+                        <span
+                          className={`inline-flex items-center mt-1.5 text-[11px] font-semibold px-2 py-0.5 rounded border ${billingBadge.className}`}
+                        >
+                          {billingBadge.label}
+                        </span>
+                      ) : null}
+                    </div>
                     {listing.internalRefCode ? (
                       <span className="text-xs font-semibold bg-gray-100 text-gray-600 px-2 py-1 rounded-md shrink-0 font-mono">
                         {listing.internalRefCode}
@@ -721,17 +802,27 @@ export default function PropertiesPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-gray-100 mt-auto">
-                    <Link
-                      to={href}
-                      className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark"
-                    >
-                      <Pencil size={14} className="mr-1.5" /> Edit
-                    </Link>
+                    {pendingLocked ? (
+                      <span
+                        className="flex items-center text-sm font-medium text-gray-400 cursor-not-allowed"
+                        title={pendingLockTitle}
+                      >
+                        <Pencil size={14} className="mr-1.5" /> Edit
+                      </span>
+                    ) : (
+                      <Link
+                        to={href}
+                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark"
+                      >
+                        <Pencil size={14} className="mr-1.5" /> Edit
+                      </Link>
+                    )}
                     {canMutateListing ? (
                       <button
                         type="button"
                         onClick={() => void handleClone(listing)}
-                        disabled={cloningId === listing.id}
+                        disabled={cloningId === listing.id || pendingLocked}
+                        title={pendingLocked ? pendingLockTitle : undefined}
                         className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
                       >
                         {cloningId === listing.id ? (

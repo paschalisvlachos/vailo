@@ -8,11 +8,13 @@ import {
   doc,
   getDoc,
   onSnapshot,
+  orderBy,
   query,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
-import { db } from '../../../lib/firebase';
+import { db, cloudFunctions } from '../../../lib/firebase';
 import {
   formatGuestSlug,
   getTypePublicSlug,
@@ -31,6 +33,8 @@ import AddListingModeMenu from '../../../components/admin/AddListingModeMenu';
 import GuestPortalPhonePreviewModal from '../../../components/admin/GuestPortalPhonePreviewModal';
 import { ensurePersistablePhotoUrl } from '../../../lib/adminPhotoUrl';
 import { adminPath } from '../../../lib/adminRoutes';
+import { httpsCallable } from 'firebase/functions';
+import { httpsCallableMessage } from '../../../lib/callableError';
 import {
   ArrowLeft,
   Link2,
@@ -50,6 +54,7 @@ import {
   Check,
   ClipboardCopy,
   ClipboardPaste,
+  CreditCard,
   X,
 } from 'lucide-react';
 import type { PropertyOutletContext } from './PropertyLayout';
@@ -67,6 +72,19 @@ import {
   listingQuotaExceededMessage,
   summarizeListingCapacity,
 } from '../../../lib/ownerListingQuota';
+import {
+  checkoutBillableSlots,
+  FLAT_PRICE_EUR,
+  hasPendingListingPayment,
+  isListingBillingLocked,
+  listingBillingBadge,
+  listingPaymentReminder,
+  listingYearProgress,
+  parseFreeListings,
+  parseListingBillingStatus,
+  planListingBillingMarks,
+  withUnpaidBillableCapacity,
+} from '../../../lib/listingBilling';
 import { useAdminSession } from '../../../context/AdminSessionContext';
 import { isCalendarSyncEnabled } from '../../../lib/icalSync';
 import { clonePropertyListing } from '../../../lib/clonePropertyListing';
@@ -176,6 +194,18 @@ export default function PropertyTypes() {
   const [copiedListingClip, setCopiedListingClip] = useState<CopiedPropertyListing | null>(() =>
     readCopiedListing()
   );
+  const [isPayingCapacity, setIsPayingCapacity] = useState(false);
+  const [buyMoreSlots, setBuyMoreSlots] = useState(1);
+  const [paymentHistory, setPaymentHistory] = useState<
+    Array<{
+      id: string;
+      paidAt?: string;
+      expiresAt?: string;
+      billableSlots?: number;
+      annualTotalEur?: number;
+      checkoutMode?: string;
+    }>
+  >([]);
 
   /** Add-listing wizard (same UX as Add Property → First listing). */
   const [listingDraft, setListingDraft] = useState<WizardListingDraft>(EMPTY_WIZARD_LISTING);
@@ -214,6 +244,40 @@ export default function PropertyTypes() {
       const typesData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
       setPropertyTypes(typesData);
     });
+    return () => unsubscribe();
+  }, [propertyId]);
+
+  useEffect(() => {
+    if (!propertyId) {
+      setPaymentHistory([]);
+      return;
+    }
+    const paymentsQuery = query(
+      collection(db, 'properties', propertyId, 'listingPayments'),
+      orderBy('paidAt', 'desc')
+    );
+    const unsubscribe = onSnapshot(
+      paymentsQuery,
+      (snapshot) => {
+        setPaymentHistory(
+          snapshot.docs.map((paymentDoc) => {
+            const data = paymentDoc.data();
+            return {
+              id: paymentDoc.id,
+              paidAt: typeof data.paidAt === 'string' ? data.paidAt : undefined,
+              expiresAt: typeof data.expiresAt === 'string' ? data.expiresAt : undefined,
+              billableSlots:
+                typeof data.billableSlots === 'number' ? data.billableSlots : undefined,
+              annualTotalEur:
+                typeof data.annualTotalEur === 'number' ? data.annualTotalEur : undefined,
+              checkoutMode:
+                typeof data.checkoutMode === 'string' ? data.checkoutMode : undefined,
+            };
+          })
+        );
+      },
+      () => setPaymentHistory([])
+    );
     return () => unsubscribe();
   }, [propertyId]);
 
@@ -269,6 +333,19 @@ export default function PropertyTypes() {
         ? property.maxListings
         : assignedManager?.maxListings;
     const used = propertyTypes.length;
+    const freeAllowance = parseFreeListings(property?.freeListings);
+    const paidBillableSlots = property?.paidBillableSlots;
+    const billing = withUnpaidBillableCapacity(
+      planListingBillingMarks(propertyTypes, freeAllowance, paidBillableSlots),
+      maxRaw,
+      freeAllowance
+    );
+    const checkout = checkoutBillableSlots({
+      maxListings: maxRaw,
+      freeListings: freeAllowance,
+      paidBillableSlots,
+      pendingPaymentCount: billing.pendingPayment,
+    });
     if (!hasConfiguredListingCapacity(maxRaw)) {
       if (!isPlatformAdmin) return null;
       return {
@@ -278,19 +355,201 @@ export default function PropertyTypes() {
         remaining: null as number | null,
         canCreate: true,
         configured: false,
+        freeAllowance,
+        freeForever: billing.freeForever,
+        pendingPayment: billing.pendingPayment,
+        paid: billing.paid,
+        payableCount: billing.payableCount,
+        unpaidBillableCapacity: billing.unpaidBillableCapacity,
+        checkoutSlots: checkout.slots,
+        checkoutAnnualEur: checkout.annualEur,
       };
     }
-    return { ...summarizeListingCapacity(maxRaw, used), configured: true };
+    return {
+      ...summarizeListingCapacity(maxRaw, used),
+      configured: true,
+      freeAllowance,
+      freeForever: billing.freeForever,
+      pendingPayment: billing.pendingPayment,
+      paid: billing.paid,
+      payableCount: billing.payableCount,
+      unpaidBillableCapacity: billing.unpaidBillableCapacity,
+      checkoutSlots: checkout.slots,
+      checkoutAnnualEur: checkout.annualEur,
+    };
   }, [
     property?.maxListings,
+    property?.freeListings,
+    property?.paidBillableSlots,
     assignedManager?.maxListings,
-    propertyTypes.length,
+    propertyTypes,
     isPlatformAdmin,
   ]);
+
+  const isAgencyBillingPayer = useMemo(() => {
+    if (isPlatformAdmin) return true;
+    return Boolean(profile?.id && property?.ownerId && profile.id === property.ownerId);
+  }, [isPlatformAdmin, profile?.id, property?.ownerId]);
+
+  const canPayListingCapacity = useMemo(() => {
+    if (!agencyCapacity || agencyCapacity.checkoutSlots <= 0) return false;
+    return isAgencyBillingPayer;
+  }, [agencyCapacity, isAgencyBillingPayer]);
+
+  const canBuyMoreListings = useMemo(() => {
+    if (!agencyCapacity?.configured || agencyCapacity.unlimited) return false;
+    if (agencyCapacity.max == null || agencyCapacity.max < 1) return false;
+    return isAgencyBillingPayer;
+  }, [agencyCapacity, isAgencyBillingPayer]);
+
+  const yearProgress = useMemo(
+    () =>
+      listingYearProgress(
+        property?.listingCapacityPaidAt,
+        property?.listingCapacityExpiresAt
+      ),
+    [property?.listingCapacityPaidAt, property?.listingCapacityExpiresAt]
+  );
+  const paymentReminder = useMemo(
+    () => listingPaymentReminder(yearProgress, 30),
+    [yearProgress]
+  );
+  const listingPeriodActive = yearProgress ? !yearProgress.expired : true;
+
+  const listingBillingById = useMemo(
+    () =>
+      planListingBillingMarks(
+        propertyTypes,
+        property?.freeListings,
+        property?.paidBillableSlots
+      ).statusById,
+    [propertyTypes, property?.freeListings, property?.paidBillableSlots]
+  );
+
+  // Keep listing billing marks in sync with freeListings + prepaid billable capacity.
+  useEffect(() => {
+    if (!propertyId || propertyTypes.length === 0) return;
+    const plan = planListingBillingMarks(
+      propertyTypes,
+      property?.freeListings,
+      property?.paidBillableSlots
+    );
+    if (plan.updates.length === 0) return;
+
+    let cancelled = false;
+    const run = async () => {
+      try {
+        // Firestore batches cap at 500 writes.
+        for (let i = 0; i < plan.updates.length; i += 400) {
+          if (cancelled) return;
+          const chunk = plan.updates.slice(i, i + 400);
+          const batch = writeBatch(db);
+          for (const update of chunk) {
+            batch.update(
+              doc(db, 'properties', propertyId, 'propertyTypes', update.id),
+              {
+                billingStatus: update.billingStatus,
+                billingStatusUpdatedAt: new Date().toISOString(),
+              }
+            );
+          }
+          await batch.commit();
+        }
+      } catch (err) {
+        console.warn('Could not sync listing billing marks:', err);
+      }
+    };
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, property?.freeListings, property?.paidBillableSlots, propertyTypes]);
+
+  useEffect(() => {
+    const billing = searchParams.get('billing');
+    if (!billing) return;
+    if (billing === 'success') {
+      toast.success('Payment received. Listing capacity is updating.');
+    } else if (billing === 'cancelled') {
+      toast.info('Payment cancelled.');
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('billing');
+    next.delete('checkout');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, toast]);
+
+  const startListingCapacityCheckout = async (input: {
+    mode?: 'settle' | 'buy_more';
+    extraSlots?: number;
+  }) => {
+    if (!propertyId || isPayingCapacity) return;
+    setIsPayingCapacity(true);
+    try {
+      const createCheckout = httpsCallable<
+        { propertyId: string; mode?: string; extraSlots?: number },
+        {
+          ok?: boolean;
+          checkoutUrl?: string;
+          billableSlots?: number;
+          annualTotalEur?: number;
+        }
+      >(cloudFunctions, 'createAgencyListingCheckout', { timeout: 60000 });
+      const res = await createCheckout({
+        propertyId,
+        mode: input.mode || 'settle',
+        ...(input.extraSlots != null ? { extraSlots: input.extraSlots } : {}),
+      });
+      const url = String(res.data?.checkoutUrl || '').trim();
+      if (!url) {
+        throw new Error('Checkout URL missing');
+      }
+      window.location.assign(url);
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: string }).code || '')
+          : '';
+      toast.error(
+        httpsCallableMessage(
+          err,
+          code === 'functions/not-found'
+            ? 'Listing payment is not deployed yet. Deploy createAgencyListingCheckout and try again.'
+            : 'Could not start payment. Please try again.'
+        )
+      );
+      setIsPayingCapacity(false);
+    }
+  };
+
+  const handlePayListingCapacity = async () => {
+    if (!canPayListingCapacity) return;
+    await startListingCapacityCheckout({ mode: 'settle' });
+  };
+
+  const handleBuyMoreListings = async () => {
+    if (!canBuyMoreListings) return;
+    const slots = Math.max(1, Math.min(50, Math.floor(buyMoreSlots) || 1));
+    await startListingCapacityCheckout({ mode: 'buy_more', extraSlots: slots });
+  };
 
   const openTypeEditor = (typeData: (typeof propertyTypes)[0]) => {
     if (isListingOnly && !propertyAccess.typeIds.includes(typeData.id)) {
       toast.error('You can only edit your assigned listing.');
+      return;
+    }
+    if (
+      isListingBillingLocked(
+        typeData.billingStatus,
+        property?.listingCapacityExpiresAt,
+        listingBillingById[typeData.id] || null
+      )
+    ) {
+      toast.error(
+        listingPeriodActive
+          ? 'Pay outstanding listing capacity before opening this listing.'
+          : 'Paid year ended. Renew to reactivate this listing.'
+      );
       return;
     }
 
@@ -392,6 +651,19 @@ export default function PropertyTypes() {
     const type = propertyTypes.find((t) => t.id === targetId);
     if (!type) return;
     if (isListingOnly && !propertyAccess.typeIds.includes(type.id)) return;
+    if (
+      isListingBillingLocked(
+        type.billingStatus,
+        property?.listingCapacityExpiresAt,
+        planListingBillingMarks(
+          propertyTypes,
+          property?.freeListings,
+          property?.paidBillableSlots
+        ).statusById[type.id] || null
+      )
+    ) {
+      return;
+    }
     listingOnlyAutoOpened.current = true;
     openTypeEditor(type);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- open once from ?listing= or single assigned listing
@@ -460,6 +732,16 @@ export default function PropertyTypes() {
       return;
     }
     if (
+      hasPendingListingPayment(
+        propertyTypes,
+        property?.freeListings,
+        property?.paidBillableSlots
+      )
+    ) {
+      toast.error('Pay outstanding listing capacity before adding listings.');
+      return;
+    }
+    if (
       !window.confirm(
         `Clone "${type.propertyTypeName}"? A new listing will be created in this property with the same settings, local gems, and house guide. Reservations and analytics are not copied.`
       )
@@ -523,6 +805,16 @@ export default function PropertyTypes() {
       return;
     }
     if (
+      hasPendingListingPayment(
+        propertyTypes,
+        property?.freeListings,
+        property?.paidBillableSlots
+      )
+    ) {
+      toast.error('Pay outstanding listing capacity before adding listings.');
+      return;
+    }
+    if (
       !window.confirm(
         `Paste "${copiedListingClip.sourceListingName || 'listing'}" into ${property?.propertyName || 'this property'}? A new listing will be created with settings, local gems, and house guide. Reservations and analytics are not copied.`
       )
@@ -565,6 +857,17 @@ export default function PropertyTypes() {
     }
     if (isListingOnly && !editingTypeId) {
       toast.error('You cannot create new property listings.');
+      return;
+    }
+    if (
+      !editingTypeId &&
+      hasPendingListingPayment(
+        propertyTypes,
+        property?.freeListings,
+        property?.paidBillableSlots
+      )
+    ) {
+      toast.error('Pay outstanding listing capacity before adding listings.');
       return;
     }
 
@@ -698,8 +1001,24 @@ export default function PropertyTypes() {
         const typeRef = doc(db, 'properties', propertyId, 'propertyTypes', editingTypeId);
         await updateDoc(typeRef, { ...payload, updatedAt: new Date().toISOString() });
       } else {
+        const createdAt = new Date().toISOString();
+        const billingPlan = planListingBillingMarks(
+          [
+            ...propertyTypes.map((t) => ({
+              id: t.id,
+              createdAt: t.createdAt,
+              billingStatus: t.billingStatus,
+            })),
+            { id: '__new__', createdAt, billingStatus: null },
+          ],
+          property?.freeListings,
+          property?.paidBillableSlots
+        );
         await addDoc(collection(db, 'properties', propertyId, 'propertyTypes'), {
-          ...payload, createdAt: new Date().toISOString()
+          ...payload,
+          createdAt,
+          billingStatus: billingPlan.statusById.__new__ || 'pending_payment',
+          billingStatusUpdatedAt: createdAt,
         });
       }
 
@@ -789,11 +1108,16 @@ export default function PropertyTypes() {
     });
   };
 
+  const pendingPaymentBlocksAdd = (agencyCapacity?.pendingPayment ?? 0) > 0;
   const addListingBlocked =
-    !isPlatformAdmin &&
-    agencyCapacity != null &&
-    agencyCapacity.configured &&
-    !agencyCapacity.canCreate;
+    pendingPaymentBlocksAdd ||
+    (!isPlatformAdmin &&
+      agencyCapacity != null &&
+      agencyCapacity.configured &&
+      !agencyCapacity.canCreate);
+  const addListingDisabledTitle = pendingPaymentBlocksAdd
+    ? 'Pay outstanding listing capacity before adding listings'
+    : 'Listing capacity reached for this agency';
   const addListingHref = adminPath(`/add-property?parent=${encodeURIComponent(propertyId)}`);
   const addListingAiHref = adminPath(
     `/listing-import?parent=${encodeURIComponent(propertyId)}`
@@ -844,7 +1168,8 @@ export default function PropertyTypes() {
                 type="button"
                 variant="accent"
                 onClick={() => void handlePasteCopiedListing()}
-                disabled={isPastingListing}
+                disabled={isPastingListing || pendingPaymentBlocksAdd}
+                title={pendingPaymentBlocksAdd ? addListingDisabledTitle : undefined}
               >
                 {isPastingListing ? (
                   <Loader2 size={18} className="animate-spin" />
@@ -859,7 +1184,7 @@ export default function PropertyTypes() {
                 guidedHref={addListingHref}
                 aiHref={addListingAiHref}
                 disabled={addListingBlocked}
-                disabledTitle="Listing capacity reached for this agency"
+                disabledTitle={addListingDisabledTitle}
               />
             )}
           </div>
@@ -867,7 +1192,7 @@ export default function PropertyTypes() {
 
         {agencyCapacity && (
           <AdminCard className="p-4 sm:p-5 mb-6">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
                   Capacity
@@ -900,11 +1225,202 @@ export default function PropertyTypes() {
                       : agencyCapacity.remaining}
                 </p>
               </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                  Free forever
+                </p>
+                <p className="text-xl font-bold text-emerald-700 tabular-nums">
+                  {agencyCapacity.freeForever}
+                  <span className="text-sm font-semibold text-gray-400">
+                    /{agencyCapacity.freeAllowance}
+                  </span>
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                  Pending payment
+                </p>
+                <p className="text-xl font-bold text-amber-700 tabular-nums">
+                  {agencyCapacity.pendingPayment}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                  Paid
+                </p>
+                <p className="text-xl font-bold text-vailo-teal tabular-nums">
+                  {agencyCapacity.paid}
+                </p>
+              </div>
             </div>
+            {yearProgress ? (
+              <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-gray-100 pt-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Paid year
+                  </p>
+                  <p className="text-lg font-bold text-vailo-dark tabular-nums">
+                    {yearProgress.counterLabel}
+                  </p>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    {yearProgress.expired
+                      ? 'Paid year ended'
+                      : `${yearProgress.daysRemaining} day${
+                          yearProgress.daysRemaining === 1 ? '' : 's'
+                        } remaining`}
+                    {yearProgress.expiresAt
+                      ? ` · ends ${new Date(yearProgress.expiresAt).toLocaleDateString()}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="h-2 w-full sm:w-48 rounded-full bg-gray-100 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${
+                      yearProgress.expired ? 'bg-amber-500' : 'bg-vailo-teal'
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((yearProgress.dayOfYear / yearProgress.totalDays) * 100)
+                      )}%`,
+                    }}
+                  />
+                </div>
+              </div>
+            ) : null}
+            {paymentReminder ? (
+              <p
+                className={`mt-3 text-xs font-medium ${
+                  paymentReminder.tone === 'expired' ? 'text-amber-900' : 'text-amber-800'
+                }`}
+              >
+                {paymentReminder.message}
+              </p>
+            ) : null}
+            {agencyCapacity.checkoutSlots > 0 ? (
+              <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-amber-900">
+                    Pay for {agencyCapacity.checkoutSlots} billable listing
+                    {agencyCapacity.checkoutSlots === 1 ? '' : 's'} · €
+                    {agencyCapacity.checkoutAnnualEur}/year
+                  </p>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    €{FLAT_PRICE_EUR} per listing / year. Free slots (
+                    {agencyCapacity.freeAllowance}) are never billed
+                    {agencyCapacity.pendingPayment > 0
+                      ? ` · ${agencyCapacity.pendingPayment} listing${
+                          agencyCapacity.pendingPayment === 1 ? '' : 's'
+                        } pending`
+                      : ''}
+                    .
+                  </p>
+                </div>
+                {canPayListingCapacity ? (
+                  <AdminButton
+                    type="button"
+                    variant="accent"
+                    onClick={() => void handlePayListingCapacity()}
+                    disabled={isPayingCapacity}
+                  >
+                    {isPayingCapacity ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <CreditCard size={18} />
+                    )}
+                    Pay now
+                  </AdminButton>
+                ) : null}
+              </div>
+            ) : agencyCapacity.payableCount > 0 ? (
+              <p className="text-xs text-amber-800 mt-3">
+                {agencyCapacity.payableCount} listing
+                {agencyCapacity.payableCount === 1 ? '' : 's'} need payment. Free slots (
+                {agencyCapacity.freeAllowance}) are never billed.
+              </p>
+            ) : null}
+            {canBuyMoreListings ? (
+              <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-vailo-dark">+ Add more properties</p>
+                  <p className="text-xs text-gray-600 mt-0.5">
+                    Add paid capacity at €{FLAT_PRICE_EUR}/listing/year. Free slots stay free.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <label className="sr-only" htmlFor="buy-more-listings-count">
+                    Extra listings
+                  </label>
+                  <input
+                    id="buy-more-listings-count"
+                    type="number"
+                    min={1}
+                    max={50}
+                    value={buyMoreSlots}
+                    onChange={(e) => {
+                      const n = Math.floor(Number(e.target.value) || 1);
+                      setBuyMoreSlots(Math.max(1, Math.min(50, n)));
+                    }}
+                    className="w-16 rounded-lg border border-gray-200 px-2 py-2 text-sm font-semibold text-vailo-dark tabular-nums"
+                  />
+                  <span className="text-xs text-gray-500">
+                    · €{FLAT_PRICE_EUR * Math.max(1, Math.min(50, buyMoreSlots || 1))}/year
+                  </span>
+                  <AdminButton
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void handleBuyMoreListings()}
+                    disabled={isPayingCapacity}
+                  >
+                    {isPayingCapacity ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <CreditCard size={18} />
+                    )}
+                    + Add more properties
+                  </AdminButton>
+                </div>
+              </div>
+            ) : null}
             {!agencyCapacity.configured && isPlatformAdmin ? (
               <p className="text-xs text-gray-500 mt-3">
-                Set listing capacity in Agency overview / Edit settings.
+                Set listing capacity and free listings in Agency overview / Edit settings.
               </p>
+            ) : null}
+            {paymentHistory.length > 0 ? (
+              <div className="mt-4 border-t border-gray-100 pt-4">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-2">
+                  Payment history
+                </p>
+                <ul className="space-y-2">
+                  {paymentHistory.slice(0, 8).map((payment) => {
+                    const paidLabel = payment.paidAt
+                      ? new Date(payment.paidAt).toLocaleDateString()
+                      : '—';
+                    const slots = payment.billableSlots ?? 0;
+                    const eur = payment.annualTotalEur ?? slots * FLAT_PRICE_EUR;
+                    const modeLabel =
+                      payment.checkoutMode === 'buy_more' ? 'Add more' : 'Capacity';
+                    return (
+                      <li
+                        key={payment.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-700"
+                      >
+                        <span className="font-medium text-vailo-dark">{paidLabel}</span>
+                        <span className="text-xs text-gray-500">{modeLabel}</span>
+                        <span className="tabular-nums">
+                          {slots} listing{slots === 1 ? '' : 's'} · €{eur}/year
+                        </span>
+                        {payment.expiresAt ? (
+                          <span className="text-xs text-gray-500">
+                            until {new Date(payment.expiresAt).toLocaleDateString()}
+                          </span>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
             ) : null}
           </AdminCard>
         )}
@@ -920,7 +1436,8 @@ export default function PropertyTypes() {
                 <button
                   type="button"
                   onClick={() => void handlePasteCopiedListing()}
-                  disabled={isPastingListing}
+                  disabled={isPastingListing || pendingPaymentBlocksAdd}
+                  title={pendingPaymentBlocksAdd ? addListingDisabledTitle : undefined}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-vailo-teal text-white hover:bg-vailo-teal-hover disabled:opacity-50"
                 >
                   {isPastingListing ? <Loader2 size={14} className="animate-spin" /> : <ClipboardPaste size={14} />}
@@ -956,7 +1473,7 @@ export default function PropertyTypes() {
                   guidedHref={addListingHref}
                   aiHref={addListingAiHref}
                   disabled={addListingBlocked}
-                  disabledTitle="Listing capacity reached for this agency"
+                  disabledTitle={addListingDisabledTitle}
                 />
               </div>
             ) : null}
@@ -966,11 +1483,32 @@ export default function PropertyTypes() {
             {visiblePropertyTypes.map((type) => {
               const assignedOwner = owners.find((o) => o.id === type.ownerId);
               const portalUrl = buildGuestPortalPublicListingUrl(property, type);
+              const billingStatus =
+                parseListingBillingStatus(type.billingStatus) ||
+                listingBillingById[type.id] ||
+                null;
+              const billingBadge = listingBillingBadge(billingStatus, {
+                periodActive: listingPeriodActive,
+              });
+              const pendingLocked = isListingBillingLocked(
+                type.billingStatus,
+                property?.listingCapacityExpiresAt,
+                billingStatus
+              );
+              const pendingLockTitle = listingPeriodActive
+                ? 'Pay outstanding listing capacity before opening this listing'
+                : 'Paid year ended. Renew to reactivate this listing';
 
               return (
-                <AdminCard key={type.id} className="overflow-hidden">
+                <AdminCard
+                  key={type.id}
+                  className={`overflow-hidden ${pendingLocked ? 'opacity-70' : ''}`}
+                >
                   <div className="flex">
-                    <div className="w-1.5 shrink-0 bg-vailo-teal" aria-hidden />
+                    <div
+                      className={`w-1.5 shrink-0 ${pendingLocked ? 'bg-amber-400' : 'bg-vailo-teal'}`}
+                      aria-hidden
+                    />
                     <div className="flex-1 min-w-0 p-4 flex flex-col lg:flex-row lg:items-center gap-4">
                       {type.photoUrl ? (
                         <img
@@ -985,16 +1523,32 @@ export default function PropertyTypes() {
                       )}
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleEditClick(type)}
-                            className="font-semibold text-vailo-teal hover:underline text-left"
-                          >
-                            {type.propertyTypeName}
-                          </button>
+                          {pendingLocked ? (
+                            <span
+                              className="font-semibold text-gray-500 text-left cursor-not-allowed"
+                              title={pendingLockTitle}
+                            >
+                              {type.propertyTypeName}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleEditClick(type)}
+                              className="font-semibold text-vailo-teal hover:underline text-left"
+                            >
+                              {type.propertyTypeName}
+                            </button>
+                          )}
                           {type.internalRefCode ? (
                             <span className="text-xs font-mono text-gray-500 bg-gray-100 px-2 py-0.5 rounded-md">
                               {type.internalRefCode}
+                            </span>
+                          ) : null}
+                          {billingBadge ? (
+                            <span
+                              className={`inline-flex items-center text-xs font-semibold px-2 py-0.5 rounded border ${billingBadge.className}`}
+                            >
+                              {billingBadge.label}
                             </span>
                           ) : null}
                           {type.iCalUrl ? (
@@ -1042,7 +1596,9 @@ export default function PropertyTypes() {
                         <button
                           type="button"
                           onClick={() => handleEditClick(type)}
-                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark"
+                          disabled={pendingLocked}
+                          title={pendingLocked ? pendingLockTitle : undefined}
+                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                         >
                           <Pencil size={14} className="mr-1.5" /> Edit
                         </button>
@@ -1050,7 +1606,18 @@ export default function PropertyTypes() {
                           <button
                             type="button"
                             onClick={() => void handleCloneClick(type)}
-                            disabled={cloningTypeId === type.id}
+                            disabled={
+                              cloningTypeId === type.id ||
+                              pendingPaymentBlocksAdd ||
+                              pendingLocked
+                            }
+                            title={
+                              pendingLocked
+                                ? pendingLockTitle
+                                : pendingPaymentBlocksAdd
+                                  ? addListingDisabledTitle
+                                  : undefined
+                            }
                             className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
                           >
                             {cloningTypeId === type.id ? (
@@ -1065,9 +1632,13 @@ export default function PropertyTypes() {
                           <button
                             type="button"
                             onClick={() => void handleCopyListingForPaste(type)}
-                            disabled={copyingListingId === type.id}
+                            disabled={copyingListingId === type.id || pendingLocked}
                             className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
-                            title="Copy entire listing to paste into another property"
+                            title={
+                              pendingLocked
+                                ? pendingLockTitle
+                                : 'Copy entire listing to paste into another property'
+                            }
                           >
                             {copyingListingId === type.id ? (
                               <Loader2 size={14} className="mr-1.5 animate-spin" />
@@ -1123,11 +1694,30 @@ export default function PropertyTypes() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {visiblePropertyTypes.map((type) => {
               const assignedOwner = owners.find((o) => o.id === type.ownerId);
+              const billingStatus =
+                parseListingBillingStatus(type.billingStatus) ||
+                listingBillingById[type.id] ||
+                null;
+              const billingBadge = listingBillingBadge(billingStatus, {
+                periodActive: listingPeriodActive,
+              });
+              const pendingLocked = isListingBillingLocked(
+                type.billingStatus,
+                property?.listingCapacityExpiresAt,
+                billingStatus
+              );
+              const pendingLockTitle = listingPeriodActive
+                ? 'Pay outstanding listing capacity before opening this listing'
+                : 'Paid year ended. Renew to reactivate this listing';
 
               return (
                 <div
                   key={type.id}
-                  className="border border-gray-200 rounded-xl overflow-hidden hover:shadow-md transition-shadow group bg-white flex flex-col"
+                  className={`border rounded-xl overflow-hidden group bg-white flex flex-col ${
+                    pendingLocked
+                      ? 'border-amber-200 opacity-70'
+                      : 'border-gray-200 hover:shadow-md transition-shadow'
+                  }`}
                 >
                   {type.photoUrl ? (
                     <div className="h-32 w-full bg-gray-100 relative">
@@ -1144,9 +1734,18 @@ export default function PropertyTypes() {
                   )}
 
                   <div className="p-5 flex flex-col flex-1">
-                    <div className="flex justify-between items-start mb-3">
-                      <h4 className="font-bold text-gray-900">{type.propertyTypeName}</h4>
-                      <span className="text-xs font-semibold bg-gray-100 text-gray-600 px-2 py-1 rounded-md">
+                    <div className="flex justify-between items-start mb-3 gap-2">
+                      <div className="min-w-0">
+                        <h4 className="font-bold text-gray-900">{type.propertyTypeName}</h4>
+                        {billingBadge ? (
+                          <span
+                            className={`inline-flex items-center mt-1.5 text-[11px] font-semibold px-2 py-0.5 rounded border ${billingBadge.className}`}
+                          >
+                            {billingBadge.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="text-xs font-semibold bg-gray-100 text-gray-600 px-2 py-1 rounded-md shrink-0">
                         {type.internalRefCode}
                       </span>
                     </div>
@@ -1198,7 +1797,9 @@ export default function PropertyTypes() {
                       <button
                         type="button"
                         onClick={() => handleEditClick(type)}
-                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors"
+                        disabled={pendingLocked}
+                        title={pendingLocked ? pendingLockTitle : undefined}
+                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                       >
                         <Pencil size={14} className="mr-1.5" /> Edit
                       </button>
@@ -1206,7 +1807,18 @@ export default function PropertyTypes() {
                         <button
                           type="button"
                           onClick={() => void handleCloneClick(type)}
-                          disabled={cloningTypeId === type.id}
+                          disabled={
+                            cloningTypeId === type.id ||
+                            pendingPaymentBlocksAdd ||
+                            pendingLocked
+                          }
+                          title={
+                            pendingLocked
+                              ? pendingLockTitle
+                              : pendingPaymentBlocksAdd
+                                ? addListingDisabledTitle
+                                : undefined
+                          }
                           className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50"
                         >
                           {cloningTypeId === type.id ? (
@@ -1221,9 +1833,13 @@ export default function PropertyTypes() {
                         <button
                           type="button"
                           onClick={() => void handleCopyListingForPaste(type)}
-                          disabled={copyingListingId === type.id}
+                          disabled={copyingListingId === type.id || pendingLocked}
                           className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50"
-                          title="Copy entire listing to paste into another property"
+                          title={
+                            pendingLocked
+                              ? pendingLockTitle
+                              : 'Copy entire listing to paste into another property'
+                          }
                         >
                           {copyingListingId === type.id ? (
                             <Loader2 size={14} className="mr-1.5 animate-spin" />
@@ -1402,7 +2018,8 @@ export default function PropertyTypes() {
             <button
               type="button"
               onClick={() => void handleCloneClick(editingType)}
-              disabled={cloningTypeId === editingType.id}
+              disabled={cloningTypeId === editingType.id || pendingPaymentBlocksAdd}
+              title={pendingPaymentBlocksAdd ? addListingDisabledTitle : undefined}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-vailo-teal hover:bg-vailo-teal/5 rounded-lg disabled:opacity-50"
             >
               {cloningTypeId === editingType.id ? (

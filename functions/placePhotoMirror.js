@@ -124,9 +124,16 @@ async function fetchGooglePlacePhotoBytes(photoUrl, apiKey) {
     });
   }
 
+  // grass-cs / googleusercontent CDN often 403s; try anyway with a browser-like UA.
   attempts.push({
     url: trimmed,
-    headers: apiKey ? { "X-Goog-Api-Key": apiKey } : {},
+    headers: {
+      ...(apiKey ? { "X-Goog-Api-Key": apiKey } : {}),
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      Accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+      Referer: "",
+    },
   });
 
   for (const attempt of attempts) {
@@ -150,6 +157,68 @@ async function fetchGooglePlacePhotoBytes(photoUrl, apiKey) {
     }
   }
 
+  return null;
+}
+
+/**
+ * Dead grass-cs CDN URLs cannot be downloaded. Re-resolve a fresh Places photo
+ * from googlePlaceId (Places API New) and fetch media bytes.
+ */
+async function fetchPlacePhotoBytesByPlaceId(googlePlaceId, apiKey) {
+  const id = String(googlePlaceId || "")
+    .trim()
+    .replace(/^places\//i, "");
+  if (!id || !apiKey) return null;
+
+  try {
+    const details = await axios.get(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`, {
+      timeout: 15000,
+      headers: {
+        "X-Goog-Api-Key": apiKey,
+        "X-Goog-FieldMask": "photos",
+      },
+    });
+    try {
+      await recordPlacesApiCall(admin.firestore(), {
+        endpoint: "place_details",
+        source: "photo_mirror_place_id",
+      });
+    } catch {
+      /* usage metering is best-effort */
+    }
+
+    const photoName = details.data?.photos?.[0]?.name;
+    if (!photoName) {
+      logger.warn("No photos on place for mirror fallback", { id });
+      return null;
+    }
+
+    const media = await axios.get(
+      `https://places.googleapis.com/v1/${photoName}/media?maxHeightPx=800&maxWidthPx=800`,
+      {
+        responseType: "arraybuffer",
+        timeout: 20000,
+        maxRedirects: 5,
+        headers: { "X-Goog-Api-Key": apiKey },
+        validateStatus: (status) => status >= 200 && status < 400,
+      }
+    );
+    try {
+      await recordPlacesApiCall(admin.firestore(), {
+        endpoint: "place_photo",
+        source: "photo_mirror_place_id",
+      });
+    } catch {
+      /* usage metering is best-effort */
+    }
+    if (media.data && media.data.byteLength > 0) return media;
+  } catch (error) {
+    logger.warn(
+      "Places photo-by-id fallback failed:",
+      id,
+      error.response?.status || error.message
+    );
+  }
   return null;
 }
 
@@ -177,7 +246,12 @@ async function firebaseDownloadUrlForFile(file) {
  * Ensure a place photo is served from Firebase Storage.
  * Google Places media URLs are downloaded once, then reused from Storage.
  */
-async function ensureStoredPlacePhoto(googlePhotoUrl, storagePathArg, apiKeyArg) {
+async function ensureStoredPlacePhoto(
+  googlePhotoUrl,
+  storagePathArg,
+  apiKeyArg,
+  googlePlaceIdArg
+) {
   const trimmed = typeof googlePhotoUrl === "string" ? googlePhotoUrl.trim() : "";
   if (!trimmed) return null;
   if (isFirebaseStoragePhotoUrl(trimmed)) return trimmed;
@@ -193,6 +267,8 @@ async function ensureStoredPlacePhoto(googlePhotoUrl, storagePathArg, apiKeyArg)
   const file = bucket.file(storagePath);
 
   const apiKey = apiKeyArg || process.env.GOOGLE_MAPS_API_KEY;
+  const googlePlaceId =
+    typeof googlePlaceIdArg === "string" ? googlePlaceIdArg.trim() : "";
 
   try {
     const [exists] = await file.exists();
@@ -200,7 +276,11 @@ async function ensureStoredPlacePhoto(googlePhotoUrl, storagePathArg, apiKeyArg)
       return await firebaseDownloadUrlForFile(file);
     }
 
-    const response = await fetchGooglePlacePhotoBytes(trimmed, apiKey);
+    let response = await fetchGooglePlacePhotoBytes(trimmed, apiKey);
+    // grass-cs CDN is usually 403 — recover via Places photo for this place id.
+    if (!response && googlePlaceId) {
+      response = await fetchPlacePhotoBytesByPlaceId(googlePlaceId, apiKey);
+    }
     if (!response) {
       return null;
     }
@@ -257,4 +337,5 @@ module.exports = {
   placePhotoStoragePath,
   ensureStoredPlacePhoto,
   parsePlacesPhotoResourceName,
+  fetchPlacePhotoBytesByPlaceId,
 };

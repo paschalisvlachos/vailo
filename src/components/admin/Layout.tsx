@@ -347,9 +347,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         const listingSuffix = propertyListingQuerySuffix(
           new URLSearchParams(location.search).get('listing')
         );
-        const portfolioLabel = selectedAgencyName
-          ? `Your portfolio · ${selectedAgencyName}`
-          : 'Your portfolio';
+        const portfolioLabel = 'Your portfolio';
         const propertyItems: NavItemDef[] = [
           {
             icon: Briefcase,
@@ -474,6 +472,13 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       : isScopedUser
         ? formatOwnerRoleLabel(profile?.role)
         : 'Admin Panel';
+
+  // Selected agency (admin) or the agent’s single portfolio shell.
+  const headerAgencyName =
+    selectedAgencyName ||
+    (!isPlatformAdmin && portfolioProperties.length === 1
+      ? String(portfolioProperties[0]?.propertyName || '').trim() || null
+      : null);
 
   const notificationCount = (isPlatformAdmin ? mailboxUnreadCount : 0) + newDiscoveredCount;
 
@@ -600,8 +605,17 @@ export default function Layout({ children }: { children: React.ReactNode }) {
             >
               {sidebarCollapsed ? <PanelLeft size={18} /> : <PanelLeftClose size={18} />}
             </button>
-            <span className="hidden md:inline text-sm text-gray-500 ml-2">
+            <span className="hidden md:inline text-sm text-gray-500 ml-2 min-w-0 truncate">
               Hospitality management
+              {headerAgencyName ? (
+                <>
+                  {' '}
+                  for{' '}
+                  <span className="font-semibold text-vailo-teal">
+                    {headerAgencyName}
+                  </span>
+                </>
+              ) : null}
             </span>
           </div>
 

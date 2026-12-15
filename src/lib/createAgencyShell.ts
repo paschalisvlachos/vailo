@@ -17,6 +17,7 @@ import {
   parseMaxListings,
   UNLIMITED_LISTINGS,
 } from './ownerListingQuota';
+import { parseFreeListings } from './listingBilling';
 
 export type CreateAgencyShellInput = {
   agencyName: string;
@@ -28,6 +29,8 @@ export type CreateAgencyShellInput = {
   internalRefCode?: string;
   /** Listing capacity for the assigned agent/owner (number, -1, or "unlimited"). */
   maxListings?: string | number | null;
+  /** Complimentary listings that never bill. */
+  freeListings?: string | number | null;
   guestPortalAccessRequired?: boolean;
   preArrivalCheckInEnabled?: boolean;
   calendarSyncEnabled?: boolean;
@@ -52,6 +55,7 @@ export async function createAgencyShell(
   const areaName = String(input.areaName || '').trim();
   const ownerId = String(input.ownerId || '').trim() || null;
   const maxListings = parseMaxListings(input.maxListings);
+  const freeListings = parseFreeListings(input.freeListings);
 
   const identityIndex = await loadPropertyIdentityIndex();
   const desiredSlug =
@@ -88,6 +92,9 @@ export async function createAgencyShell(
   }
   if (maxListings != null) {
     payload.maxListings = maxListings;
+  }
+  if (freeListings > 0) {
+    payload.freeListings = freeListings;
   }
 
   const created = await addDoc(collection(db, 'properties'), payload);

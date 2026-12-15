@@ -206,13 +206,14 @@ export async function autofillListingFromGoogleMaps(
       usageCaller: PLACES_USAGE_CALLER.propertyTypes,
     });
 
-    let mirroredPhotoUrl = googleData.photoUrl;
+    let mirroredPhotoUrl: string | undefined = googleData.photoUrl || undefined;
     let warning: string | undefined;
     if (mirroredPhotoUrl) {
       try {
-        mirroredPhotoUrl = await ensurePersistablePhotoUrl(mirroredPhotoUrl, {
+        const persisted = await ensurePersistablePhotoUrl(mirroredPhotoUrl, {
           googlePlaceId: googleData.googlePlaceId,
         });
+        mirroredPhotoUrl = persisted || undefined;
       } catch {
         mirroredPhotoUrl = undefined;
         warning = 'Details loaded, but the Google photo could not be stored. Upload one later.';
@@ -313,6 +314,6 @@ export async function autofillListingFromGoogleMaps(
           ? serverMessage
           : 'This Maps link is a short cid= share link. Open it in your browser, wait for the place page, copy the address-bar URL (should contain /maps/place/), paste it here, then Auto-fill again.'
         : serverMessage;
-    throw new Error(message);
+    throw new Error(message, { cause: error });
   }
 }

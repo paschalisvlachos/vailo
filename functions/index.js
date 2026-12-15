@@ -46,6 +46,19 @@ const DUPLICATE_RADIUS_METERS = 150;
 const FUZZY_NAME_RADIUS_METERS = 250;
 
 const {
+  isGenericMapsTitle,
+  isLikelyMapsShortLink,
+  unwrapGoogleContinueUrl,
+  extractMapsUrlHints,
+  bareGooglePlaceId,
+  extractPlaceIdFromMapsUrl,
+  extractCidFromMapsUrl,
+  fetchFollowRedirectsWithCookies,
+  expandMapsShortLink,
+  resolvePlaceIdFromMapsUrlFetch,
+} = require("./mapsUrlResolve");
+
+const {
   normalizeUsageCaller,
   recordPlacesApiCall,
   breakdownFromUsageDoc,
@@ -439,194 +452,6 @@ function pickClosestPlace(places, lat, lng) {
   return best;
 }
 
-function isGenericMapsTitle(name) {
-  const n = String(name || "").trim().toLowerCase();
-  if (!n) return true;
-  return (
-    n.includes("google maps") ||
-    n.includes("google search") ||
-    n === "google" ||
-    n.includes("302 moved") ||
-    n.includes("before you continue") ||
-    n.includes("sign in")
-  );
-}
-
-function isLikelyMapsShortLink(url) {
-  try {
-    const host = new URL(String(url || "").trim()).hostname.toLowerCase();
-    return (
-      host === "share.google" ||
-      host === "maps.app.goo.gl" ||
-      host === "goo.gl" ||
-      host.endsWith(".app.goo.gl") ||
-      host === "g.co"
-    );
-  } catch {
-    return false;
-  }
-}
-
-function unwrapGoogleContinueUrl(rawUrl) {
-  let current = String(rawUrl || "").trim();
-  for (let i = 0; i < 4; i++) {
-    try {
-      const u = new URL(current);
-      const cont = u.searchParams.get("continue");
-      if (!cont) return current;
-      current = cont;
-    } catch {
-      return current;
-    }
-  }
-  return current;
-}
-
-function placeNameFromSearchQueryParam(raw) {
-  const value = String(raw || "").trim();
-  if (!value) return "";
-  if (/^https?:\/\//i.test(value)) return "";
-  if (/^-?\d+\.\d+\s*,\s*-?\d+\.\d+$/.test(value)) return "";
-  if (isGenericMapsTitle(value)) return "";
-  return value;
-}
-
-/** Parse place name / coords from a Maps or share.google URL without HTTP fetch. */
-function extractMapsUrlHints(url) {
-  const hints = { placeName: "", lat: null, lng: null };
-  const raw = unwrapGoogleContinueUrl(String(url || "").trim());
-  if (!raw.startsWith("http")) return hints;
-
-  const placeMatch = raw.match(/\/place\/([^/?@]+)/i);
-  if (placeMatch?.[1]) {
-    hints.placeName = decodeURIComponent(placeMatch[1].replace(/\+/g, " ")).trim();
-  }
-
-  if (!hints.placeName) {
-    const pathSearch = raw.match(/\/(?:place|search)\/([^/?@]+)/i);
-    if (pathSearch?.[1]) {
-      hints.placeName = decodeURIComponent(pathSearch[1].replace(/\+/g, " ")).trim();
-    }
-  }
-
-  try {
-    const u = new URL(raw);
-    if (!hints.placeName) {
-      hints.placeName = placeNameFromSearchQueryParam(u.searchParams.get("q") || "");
-    }
-  } catch {
-    /* ignore */
-  }
-
-  const coordMatch =
-    raw.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ||
-    raw.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) ||
-    raw.match(/[?&]q=(-?\d+\.\d+),(-?\d+\.\d+)/);
-  if (coordMatch) {
-    hints.lat = parseFloat(coordMatch[1]);
-    hints.lng = parseFloat(coordMatch[2]);
-  }
-  return hints;
-}
-
-function mergeSetCookieIntoJar(jar, response) {
-  let cookies = [];
-  if (typeof response.headers.getSetCookie === "function") {
-    cookies = response.headers.getSetCookie();
-  } else {
-    const single = response.headers.get("set-cookie");
-    if (single) cookies = [single];
-  }
-  for (const sc of cookies) {
-    const match = String(sc).match(/^([^=;\s]+)=([^;]*)/);
-    if (match) jar.set(match[1], match[2]);
-  }
-}
-
-/**
- * Follow Google short-link redirects while keeping cookies.
- * share.google often needs this to reach the search/maps destination.
- */
-async function fetchFollowRedirectsWithCookies(startUrl, options = {}) {
-  const maxRedirects = options.maxRedirects ?? 10;
-  const headers = {
-    "User-Agent":
-      options.userAgent ||
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-    "Accept-Language": "en-US,en;q=0.9",
-    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    ...(options.headers || {}),
-  };
-
-  let url = String(startUrl || "").trim();
-  const jar = new Map();
-  let lastStatus = 0;
-
-  for (let i = 0; i <= maxRedirects; i++) {
-    const cookieHeader = [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
-    const res = await fetch(url, {
-      redirect: "manual",
-      headers: {
-        ...headers,
-        ...(cookieHeader ? { Cookie: cookieHeader } : {}),
-      },
-    });
-    lastStatus = res.status;
-    mergeSetCookieIntoJar(jar, res);
-
-    if (res.status >= 300 && res.status < 400) {
-      const loc = res.headers.get("location");
-      if (!loc) {
-        const text = await res.text().catch(() => "");
-        return { url, text, status: res.status };
-      }
-      url = unwrapGoogleContinueUrl(new URL(loc, url).href);
-      continue;
-    }
-
-    const text = await res.text();
-    return { url: unwrapGoogleContinueUrl(url), text, status: res.status };
-  }
-
-  throw new Error(`Too many redirects resolving Maps link (last ${lastStatus}).`);
-}
-
-function bareGooglePlaceId(raw) {
-  if (!raw) return null;
-  const s = String(raw).trim().replace(/^places\//, "");
-  if (!s) return null;
-  if (/^ChIJ[\w-]+$/i.test(s)) return s;
-  if (/^0x[0-9a-f]+:0x[0-9a-f]+$/i.test(s)) return s;
-  return s;
-}
-
-function extractPlaceIdFromMapsUrl(url) {
-  const raw = String(url || "").trim();
-  if (!raw) return null;
-
-  const queryPlaceId = raw.match(/[?&]query_place_id=([^&]+)/i);
-  if (queryPlaceId?.[1]) return bareGooglePlaceId(decodeURIComponent(queryPlaceId[1]));
-
-  const placeIdParam = raw.match(/[?&]place_id=([^&]+)/i);
-  if (placeIdParam?.[1]) return bareGooglePlaceId(decodeURIComponent(placeIdParam[1]));
-
-  const dataChij = raw.match(/!1s(ChIJ[\w-]+)/i);
-  if (dataChij?.[1]) return dataChij[1];
-
-  const dataHex = raw.match(/!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i);
-  if (dataHex?.[1]) return dataHex[1];
-
-  const pathChij = raw.match(/\/place\/(ChIJ[\w-]+)/i);
-  if (pathChij?.[1]) return pathChij[1];
-
-  return null;
-}
-
-/** Decimal Google Maps CID from ?cid=… share links (maps.google.com/?cid=…). */
-function extractCidFromMapsUrl(url) {
-  const match = String(url || "").match(/[?&]cid=(\d{5,})/i);
-  return match?.[1] || null;
-}
 
 function cidToFeatureId(cid) {
   try {
@@ -846,63 +671,6 @@ function extractPlaceIdFromPlacesPhotoUrl(url) {
   const raw = String(url || "").trim();
   const match = raw.match(/places\.googleapis\.com\/v1\/places\/(ChIJ[\w-]+)\//i);
   return match?.[1] || null;
-}
-
-/**
- * Expand maps.app.goo.gl / share.google / cid short links to a full /maps/place URL.
- * Returns { url, placeId, placeName, lat, lng }.
- */
-async function expandMapsShortLink(url) {
-  const trimmed = String(url || "").trim();
-  const empty = { url: trimmed, placeId: null, placeName: "", lat: null, lng: null };
-  if (!trimmed.startsWith("http")) return empty;
-
-  const directHints = extractMapsUrlHints(trimmed);
-  const directPlaceId = extractPlaceIdFromMapsUrl(trimmed);
-  if (
-    directPlaceId ||
-    (directHints.placeName && !isGenericMapsTitle(directHints.placeName)) ||
-    (directHints.lat != null && directHints.lng != null)
-  ) {
-    return {
-      url: trimmed,
-      placeId: directPlaceId,
-      placeName: directHints.placeName || "",
-      lat: directHints.lat,
-      lng: directHints.lng,
-    };
-  }
-
-  if (
-    !(
-      isLikelyMapsShortLink(trimmed) ||
-      /share\.google/i.test(trimmed) ||
-      /[?&]cid=/i.test(trimmed)
-    )
-  ) {
-    return empty;
-  }
-
-  try {
-    const resolved = await fetchFollowRedirectsWithCookies(trimmed);
-    const finalUrl = unwrapGoogleContinueUrl(resolved.url);
-    const hints = extractMapsUrlHints(finalUrl);
-    return {
-      url: finalUrl || trimmed,
-      placeId: extractPlaceIdFromMapsUrl(finalUrl),
-      placeName: hints.placeName || "",
-      lat: hints.lat,
-      lng: hints.lng,
-    };
-  } catch (e) {
-    logger.warn("expandMapsShortLink failed:", e.message || e);
-    return empty;
-  }
-}
-
-async function resolvePlaceIdFromMapsUrlFetch(url) {
-  const expanded = await expandMapsShortLink(url);
-  return expanded.placeId || null;
 }
 
 function resolveGooglePlaceIdFromPlace(place, googleMapsUrl) {
@@ -2072,43 +1840,48 @@ exports.getGooglePlaceDetails = onCall(
   let urlHints = rawQuery.startsWith("http") ? extractMapsUrlHints(rawQuery) : null;
 
   // maps.app.goo.gl / share / ?cid= links need expand before Places search.
+  // Harvest place name/coords from redirect hops — consent pages often become the final URL.
   let expandedMapsUrl = rawQuery;
   if (
     rawQuery.startsWith("http") &&
     (isLikelyMapsShortLink(rawQuery) || extractCidFromMapsUrl(rawQuery))
   ) {
     try {
-      const expanded = await expandMapsShortLink(rawQuery);
+      const expanded = await expandMapsShortLink(rawQuery, { logger });
       if (expanded.url && expanded.url !== rawQuery) {
         expandedMapsUrl = expanded.url;
-        const expandedHints = extractMapsUrlHints(expanded.url);
+      }
+      const expandedHints = extractMapsUrlHints(expanded.url || expandedMapsUrl);
+      const nextPlaceName =
+        expandedHints.placeName ||
+        expanded.placeName ||
+        urlHints?.placeName ||
+        "";
+      const nextLat =
+        expandedHints.lat != null
+          ? expandedHints.lat
+          : expanded.lat != null
+            ? expanded.lat
+            : urlHints?.lat ?? null;
+      const nextLng =
+        expandedHints.lng != null
+          ? expandedHints.lng
+          : expanded.lng != null
+            ? expanded.lng
+            : urlHints?.lng ?? null;
+      if (nextPlaceName || nextLat != null || nextLng != null || expanded.url !== rawQuery) {
         urlHints = {
-          placeName: expandedHints.placeName || expanded.placeName || urlHints?.placeName || "",
-          lat:
-            expandedHints.lat != null
-              ? expandedHints.lat
-              : expanded.lat != null
-                ? expanded.lat
-                : urlHints?.lat ?? null,
-          lng:
-            expandedHints.lng != null
-              ? expandedHints.lng
-              : expanded.lng != null
-                ? expanded.lng
-                : urlHints?.lng ?? null,
+          placeName: nextPlaceName,
+          lat: nextLat,
+          lng: nextLng,
         };
         logger.info("Expanded Maps short link", {
           from: rawQuery,
-          to: expanded.url,
+          to: expandedMapsUrl,
           placeName: urlHints.placeName || null,
           hasCoords: urlHints.lat != null && urlHints.lng != null,
+          placeId: expanded.placeId || null,
         });
-      } else if (expanded.placeName || (expanded.lat != null && expanded.lng != null)) {
-        urlHints = {
-          placeName: expanded.placeName || urlHints?.placeName || "",
-          lat: expanded.lat != null ? expanded.lat : urlHints?.lat ?? null,
-          lng: expanded.lng != null ? expanded.lng : urlHints?.lng ?? null,
-        };
       }
     } catch (e) {
       logger.warn("Maps short-link expand failed; continuing with raw URL:", e.message || e);
@@ -2985,6 +2758,3 @@ registerViatorPartnerApi({ firebaseExports: exports });
 
 const { registerPartnerAgreement } = require("./partnerAgreement");
 registerPartnerAgreement({ firestore, firebaseExports: exports });
-
-const { registerViatorPartnerApi } = require("./viatorPartnerApi");
-registerViatorPartnerApi({ firebaseExports: exports });

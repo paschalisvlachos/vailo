@@ -13,6 +13,7 @@ import {
   extractPlaceIdFromMapsUrl,
   extractPlaceIdFromPlacesPhotoUrl,
 } from '../../../lib/geocoding';
+import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
 import {
   compareDiscoveredPlaces,
   type CompareDiscoveredPlacesResult,
@@ -697,34 +698,21 @@ export default function AreaDiscoveredPlaces() {
       photoUrl?: string | null;
     }
   ) {
-    const functions = getFunctions();
-    const getGooglePlaceDetails = httpsCallable(functions, 'getGooglePlaceDetails');
     const resolvedPlaceId =
       bareGooglePlaceId(opts.googlePlaceId) ||
       extractPlaceIdFromPlacesPhotoUrl(opts.photoUrl) ||
       extractPlaceIdFromMapsUrl(url);
-    const result = await getGooglePlaceDetails({
-      searchQuery: url.trim(),
+    const googleData = await fetchGooglePlaceDetailsFromMapsUrl({
+      mapsUrl: url.trim(),
       area: decodedArea,
       skipPhoto: opts.hasExistingPhoto,
       fallbackName: opts.placeNameFallback || undefined,
-      biasLat: parseCoord(opts.biasLat) ?? undefined,
-      biasLng: parseCoord(opts.biasLng) ?? undefined,
+      biasLat: parseCoord(opts.biasLat),
+      biasLng: parseCoord(opts.biasLng),
       googlePlaceId: resolvedPlaceId ?? undefined,
       photoUrl: opts.photoUrl ?? undefined,
       usageCaller: PLACES_USAGE_CALLER.areaDiscoveredPlaces,
     });
-    const googleData = result.data as {
-      name?: string;
-      rating?: number | null;
-      description?: string;
-      category?: string;
-      latitude?: number | null;
-      longitude?: number | null;
-      photoUrl?: string | null;
-      googleMapsUrl?: string | null;
-      googlePlaceId?: string | null;
-    };
 
     let matchedCategory = '';
     const gType = googleData.category?.toLowerCase() || '';

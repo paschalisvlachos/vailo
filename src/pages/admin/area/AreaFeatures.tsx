@@ -3,7 +3,6 @@ import { useAreaRouteParams } from '../../../hooks/useAreaRouteParams';
 import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, deleteField } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { getGenerativeModel } from "firebase/ai";
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { db, storage, ai } from '../../../lib/firebase';
 import { useToast } from '../../../context/ToastContext';
 import AreaHubBackLink from '../../../components/admin/AreaHubBackLink';
@@ -27,6 +26,7 @@ import {
   categorySelectionIncludes,
   normalizeCategoryMatchKey,
 } from '../../../lib/categoryLocale';
+import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
 
 export default function AreaFeatures() {
   const toast = useToast();
@@ -302,25 +302,13 @@ export default function AreaFeatures() {
     setIsMagicFilling(true);
 
     try {
-      let searchQuery = "";
-      let placeNameFallback = ""; 
-      
-      const nameMatch = url.match(/\/place\/([^\/]+)\//);
-      if (nameMatch && nameMatch[1]) {
-        placeNameFallback = decodeURIComponent(nameMatch[1].replace(/\+/g, ' '));
-        searchQuery = `${placeNameFallback} ${decodedArea}`; 
-      } else {
-        searchQuery = url;
-      }
-
-      const functions = getFunctions();
-      const getGooglePlaceDetails = httpsCallable(functions, 'getGooglePlaceDetails');
-      const result = await getGooglePlaceDetails({
-        searchQuery,
+      // Always send the raw Maps URL (incl. maps.app.goo.gl) — server expands short links.
+      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+        mapsUrl: url,
         area: decodedArea,
         usageCaller: PLACES_USAGE_CALLER.areaFeatures,
       });
-      const googleData: any = result.data;
+      const placeNameFallback = String(googleData.name || '').trim();
       if (googleData.photoUrl) {
         try {
           googleData.photoUrl = await ensurePersistablePhotoUrl(googleData.photoUrl, {

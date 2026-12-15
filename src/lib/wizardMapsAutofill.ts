@@ -1,8 +1,11 @@
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { resolveGooglePlaceIdFromDetails } from './geocoding';
 import { ensurePersistablePhotoUrl } from './adminPhotoUrl';
 import { httpsCallableMessage } from './callableError';
 import { PLACES_USAGE_CALLER } from './placesApiUsageCallers';
+import {
+  fetchGooglePlaceDetailsFromMapsUrl,
+  placeNameFallbackFromMapsUrl,
+} from './mapsMagicFill';
 import {
   normalizeWizardReferenceUrls,
   referenceUrlRowsWithTrailingBlank,
@@ -193,37 +196,15 @@ export async function autofillListingFromGoogleMaps(
     throw new Error('Paste a Google Maps, maps.app.goo.gl, or share.google link first.');
   }
 
-  let placeNameFallback = '';
-  const nameMatch = url.match(/\/place\/([^/?@]+)/);
-  if (nameMatch?.[1]) {
-    placeNameFallback = decodeURIComponent(nameMatch[1].replace(/\+/g, ' '));
-  }
+  const placeNameFallback = placeNameFallbackFromMapsUrl(url);
 
   try {
-    const getGooglePlaceDetails = httpsCallable(getFunctions(), 'getGooglePlaceDetails', {
-      timeout: 120000,
-    });
-    const result = await getGooglePlaceDetails({
-      searchQuery: url,
+    const googleData = await fetchGooglePlaceDetailsFromMapsUrl({
+      mapsUrl: url,
       fallbackName: placeNameFallback,
       area: draft.city || draft.area || draft.country || '',
       usageCaller: PLACES_USAGE_CALLER.propertyTypes,
     });
-    const googleData = result.data as {
-      name?: string;
-      rating?: number;
-      googlePlaceId?: string;
-      latitude?: number;
-      longitude?: number;
-      websiteUri?: string;
-      photoUrl?: string;
-      googleMapsUrl?: string;
-      addressLine?: string;
-      area?: string;
-      city?: string;
-      postCode?: string;
-      country?: string;
-    };
 
     let mirroredPhotoUrl = googleData.photoUrl;
     let warning: string | undefined;

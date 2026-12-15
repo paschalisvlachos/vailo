@@ -3,6 +3,7 @@ import {
   isGoogleCdnPlacePhotoUrl,
   isGooglePlacesPhotoUrl,
   isPlacesApiMediaPhotoUrl,
+  isPlacesPhotoResourceName,
   mirrorPlacePhotoUrl,
   type MirrorPlacePhotoParams,
 } from '../../lib/placePhotoResolver';
@@ -44,8 +45,8 @@ export default function MirroredPhotoImg({
   const [displaySrc, setDisplaySrc] = useState(() => {
     const trimmed = String(src || '').trim();
     if (!trimmed) return '';
-    // Places API media never works in <img>; wait for mirror.
-    if (isPlacesApiMediaPhotoUrl(trimmed)) return '';
+    // Places API media / bare resource names never work in <img>; wait for mirror.
+    if (isPlacesApiMediaPhotoUrl(trimmed) || isPlacesPhotoResourceName(trimmed)) return '';
     return trimmed;
   });
   const [showFallback, setShowFallback] = useState(false);
@@ -68,7 +69,7 @@ export default function MirroredPhotoImg({
         return;
       }
       // Prior mirror failed — still try CDN URLs with no-referrer; API media has no recovery.
-      if (isPlacesApiMediaPhotoUrl(trimmed)) {
+      if (isPlacesApiMediaPhotoUrl(trimmed) || isPlacesPhotoResourceName(trimmed)) {
         setDisplaySrc('');
         setShowFallback(true);
         return;
@@ -77,13 +78,13 @@ export default function MirroredPhotoImg({
       return;
     }
 
-    if (!isGooglePlacesPhotoUrl(trimmed)) {
+    if (!isGooglePlacesPhotoUrl(trimmed) && !isPlacesPhotoResourceName(trimmed)) {
       setDisplaySrc(trimmed);
       return;
     }
 
     // CDN / grass-cs: show immediately (no-referrer), mirror in background.
-    // Places API media: blank until mirror finishes.
+    // Places API media / resource names: blank until mirror finishes.
     const canShowDirect = isGoogleCdnPlacePhotoUrl(trimmed);
     setDisplaySrc(canShowDirect ? trimmed : '');
     setIsMirroring(!canShowDirect);

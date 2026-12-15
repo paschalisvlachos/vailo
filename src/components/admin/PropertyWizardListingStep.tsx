@@ -229,7 +229,7 @@ export default function PropertyWizardListingStep({
               clearError('googleMapsUrl');
               patch({ googleMapsUrl: e.target.value });
             }}
-            placeholder="maps/place/…, maps.app.goo.gl, share.google/… (cid= links: open first, then paste place URL)"
+            placeholder="maps/place/…, maps.app.goo.gl/…, or share.google/…"
             className={`flex-1 ${fieldClass(Boolean(mapsFieldError))}`}
             aria-invalid={Boolean(mapsFieldError)}
           />

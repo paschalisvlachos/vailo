@@ -5,9 +5,9 @@ import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from 'fireb
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { db, storage, ai } from '../../../lib/firebase';
 import { useToast } from '../../../context/ToastContext';
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { httpsCallableMessage } from '../../../lib/callableError';
 import { PLACES_USAGE_CALLER } from '../../../lib/placesApiUsageCallers';
+import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
 import { getGenerativeModel } from "firebase/ai";
 import {
   Plus,
@@ -263,19 +263,13 @@ export default function AreaLocalGems() {
     setIsMagicFilling(true);
 
     try {
-      const placeNameMatch = url.match(/\/place\/([^/?@]+)/);
-      const placeNameFallback = placeNameMatch?.[1]
-        ? decodeURIComponent(placeNameMatch[1].replace(/\+/g, ' '))
-        : '';
-
-      const functions = getFunctions();
-      const getGooglePlaceDetails = httpsCallable(functions, 'getGooglePlaceDetails');
-      const result = await getGooglePlaceDetails({
-        searchQuery: url.trim(),
+      // Pass the raw URL (incl. maps.app.goo.gl) — Cloud Function expands short links.
+      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+        mapsUrl: url.trim(),
         area: decodedArea,
         usageCaller: PLACES_USAGE_CALLER.areaLocalGems,
       });
-      const googleData: any = result.data;
+      const placeNameFallback = String(googleData.name || '').trim();
       if (googleData.photoUrl) {
         try {
           googleData.photoUrl = await ensurePersistablePhotoUrl(googleData.photoUrl, {
@@ -1009,6 +1003,15 @@ export default function AreaLocalGems() {
                               <ImageIcon size={16} />
                             </div>
                           }
+                          onMirrored={(firebaseUrl) => {
+                            if (!firebaseUrl) return;
+                            void updateDoc(
+                              doc(db, 'countries', decodedCountry, 'areas', areaId, 'localGems', gem.id),
+                              { photoUrl: firebaseUrl }
+                            ).catch(() => {
+                              /* best-effort persist */
+                            });
+                          }}
                         />
                       ) : (
                         <div className="h-full w-full flex items-center justify-center text-gray-300">

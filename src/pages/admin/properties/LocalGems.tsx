@@ -8,6 +8,7 @@ import { ArrowLeft, Plus, MapPin, Wand2, Star, Image as ImageIcon, Pencil, Trash
 import { httpsCallable } from 'firebase/functions';
 import { httpsCallableMessage } from '../../../lib/callableError';
 import { PLACES_USAGE_CALLER } from '../../../lib/placesApiUsageCallers';
+import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
 import AdminPageHeader, {
   AdminButton,
   AdminCard,
@@ -419,22 +420,13 @@ export default function LocalGems() {
     setIsMagicFilling(true);
 
     try {
-      const placeNameMatch = url.match(/\/place\/([^/?@]+)/);
-      const placeNameFallback = placeNameMatch?.[1]
-        ? decodeURIComponent(placeNameMatch[1].replace(/\+/g, ' '))
-        : '';
-
       // Pass the raw URL (incl. maps.app.goo.gl) — Cloud Function expands short links.
-      const getGooglePlaceDetails = httpsCallable(cloudFunctions, 'getGooglePlaceDetails', {
-        timeout: 120000,
-      });
-      const result = await getGooglePlaceDetails({
-        searchQuery: url,
-        fallbackName: placeNameFallback,
+      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+        mapsUrl: url,
         area: propertyAreaContext.areaName,
         usageCaller: PLACES_USAGE_CALLER.propertyLocalGems,
       });
-      const googleData: any = result.data;
+      const placeNameFallback = String(googleData.name || '').trim();
       if (googleData.photoUrl) {
         try {
           googleData.photoUrl = await ensurePersistablePhotoUrl(googleData.photoUrl, {
@@ -910,6 +902,29 @@ export default function LocalGems() {
                                 propertyTypeId: selectedTypeId,
                                 propertyGemId: gem.id,
                               }}
+                              fallback={
+                                <div className="h-10 w-10 rounded-lg bg-gray-50 flex items-center justify-center mr-3 border border-[#e1e1e1] shrink-0">
+                                  <ImageIcon size={16} className="text-gray-400" />
+                                </div>
+                              }
+                              onMirrored={(firebaseUrl) => {
+                                if (!propertyId || !selectedTypeId || !firebaseUrl) return;
+                                // Persist repaired Storage URL so we stop re-mirroring every visit.
+                                void updateDoc(
+                                  doc(
+                                    db,
+                                    'properties',
+                                    propertyId,
+                                    'propertyTypes',
+                                    selectedTypeId,
+                                    'localGems',
+                                    gem.id
+                                  ),
+                                  { photoUrl: firebaseUrl }
+                                ).catch(() => {
+                                  /* best-effort persist */
+                                });
+                              }}
                             />
                           ) : (
                             <div className="h-10 w-10 rounded-lg bg-gray-50 flex items-center justify-center mr-3 border border-[#e1e1e1] shrink-0">
@@ -1075,7 +1090,7 @@ export default function LocalGems() {
               <div className="flex gap-3 items-end">
                 <div className="relative flex-1">
                   <MapPin className="absolute left-3 top-2.5 text-gray-400" size={18} />
-                  <input type="url" required name="googleMapsUrl" value={formData.googleMapsUrl} onChange={handleChange} placeholder="https://www.google.com/maps/place/..." className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg admin-input outline-none bg-white" />
+                  <input type="url" required name="googleMapsUrl" value={formData.googleMapsUrl} onChange={handleChange} placeholder="maps/place/… or maps.app.goo.gl/…" className="w-full pl-10 pr-3 py-2 border border-gray-300 rounded-lg admin-input outline-none bg-white" />
                 </div>
                 <AdminButton
                   type="button"

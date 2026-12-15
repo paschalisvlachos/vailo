@@ -3,9 +3,29 @@ import { cloudFunctions } from './firebase';
 import { normalizePlaceName } from './placeNameUtils';
 import { getCachedMirrorResult, setCachedMirrorResult } from './photoMirrorCache';
 
+/**
+ * Bare Places API (New) photo resource name, e.g. places/ChIJ…/photos/Ab43…
+ * Often saved by older imports instead of a https media URL — cannot load in <img>.
+ */
+export function isPlacesPhotoResourceName(url: unknown): boolean {
+  if (typeof url !== 'string' || !url.trim()) return false;
+  return /^places\/[^/]+\/photos\/[^/?#]+$/i.test(url.trim());
+}
+
+/** Turn a bare resource name into a Places media URL (still needs server mirror / API key). */
+export function toPlacesApiMediaUrl(urlOrResource: string): string {
+  const trimmed = String(urlOrResource || '').trim();
+  if (!trimmed) return '';
+  if (isPlacesPhotoResourceName(trimmed)) {
+    return `https://places.googleapis.com/v1/${trimmed}/media?maxHeightPx=800&maxWidthPx=800`;
+  }
+  return trimmed;
+}
+
 /** Places API media endpoints that never load in a browser <img> without server mirroring. */
 export function isPlacesApiMediaPhotoUrl(url: unknown): boolean {
   if (typeof url !== 'string' || !url.trim()) return false;
+  if (isPlacesPhotoResourceName(url)) return true;
   try {
     const parsed = new URL(url.trim());
     const host = parsed.hostname.toLowerCase();
@@ -72,22 +92,29 @@ const inFlightMirrors = new Map<string, Promise<string>>();
 
 /** Mirror once to Firebase Storage; returns empty string on failure (never a Google URL). */
 export async function mirrorPlacePhotoUrl(params: MirrorPlacePhotoParams): Promise<string> {
-  const trimmed = params.photoUrl.trim();
-  if (!trimmed || !isGooglePlacesPhotoUrl(trimmed)) return trimmed;
+  const raw = String(params.photoUrl || '').trim();
+  if (!raw) return '';
+  const trimmed = toPlacesApiMediaUrl(raw);
+  if (!isGooglePlacesPhotoUrl(trimmed) && !isPlacesPhotoResourceName(raw)) {
+    return raw;
+  }
+  // Server accepts bare resource names or full media URLs.
+  const requestUrl = isPlacesPhotoResourceName(raw) ? raw : trimmed;
 
-  const cached = getCachedMirrorResult(trimmed);
+  const cacheKey = raw;
+  const cached = getCachedMirrorResult(cacheKey);
   if (cached !== undefined) {
     return cached || '';
   }
 
-  const existing = inFlightMirrors.get(trimmed);
+  const existing = inFlightMirrors.get(cacheKey);
   if (existing) return existing;
 
   const promise = (async () => {
     try {
       const callable = httpsCallable(cloudFunctions, 'mirrorPlacePhoto');
       const result = await callable({
-        photoUrl: trimmed,
+        photoUrl: requestUrl,
         country: params.country,
         areaId: params.areaId,
         docId: params.docId,
@@ -103,17 +130,18 @@ export async function mirrorPlacePhotoUrl(params: MirrorPlacePhotoParams): Promi
         !isGooglePlacesPhotoUrl(data.photoUrl.trim())
           ? data.photoUrl.trim()
           : '';
-      setCachedMirrorResult(trimmed, mirrored || null);
+      setCachedMirrorResult(cacheKey, mirrored || null);
+      if (requestUrl !== cacheKey) setCachedMirrorResult(requestUrl, mirrored || null);
       return mirrored;
     } catch {
-      setCachedMirrorResult(trimmed, null);
+      setCachedMirrorResult(cacheKey, null);
       return '';
     } finally {
-      inFlightMirrors.delete(trimmed);
+      inFlightMirrors.delete(cacheKey);
     }
   })();
 
-  inFlightMirrors.set(trimmed, promise);
+  inFlightMirrors.set(cacheKey, promise);
   return promise;
 }
 

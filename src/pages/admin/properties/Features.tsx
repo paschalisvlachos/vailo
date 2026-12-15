@@ -3,7 +3,6 @@ import { useNavigate, useOutletContext } from 'react-router-dom';
 import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, getDocs, deleteField } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { getGenerativeModel } from "firebase/ai";
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { ai, db, storage } from '../../../lib/firebase';
 import { useToast } from '../../../context/ToastContext';
 import { Plus, Image as ImageIcon, Pencil, Trash2, Briefcase, Loader2, MapPin, Wand2, Link as LinkIcon, Phone, Mail, MessageCircle, Languages, Sparkles, Ticket, Building, Copy, ClipboardPaste, X, Layers, ArrowLeft } from 'lucide-react';
@@ -38,6 +37,7 @@ import { isPlacesApiMediaPhotoUrl } from '../../../lib/placePhotoResolver';
 import { resolvePropertyTypeAreaContext } from '../../../lib/listingAreaContext';
 import { seedNewAreaCategories } from '../../../lib/copyAreaCategories';
 import MirroredPhotoImg from '../../../components/shared/MirroredPhotoImg';
+import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
 
 export default function Features() {
   const { property, propertyId } = useOutletContext<{ property: any, propertyId: string }>();
@@ -522,25 +522,13 @@ export default function Features() {
     setIsMagicFilling(true);
 
     try {
-      let searchQuery = "";
-      let placeNameFallback = ""; 
-      
-      const nameMatch = url.match(/\/place\/([^\/]+)\//);
-      if (nameMatch && nameMatch[1]) {
-        placeNameFallback = decodeURIComponent(nameMatch[1].replace(/\+/g, ' '));
-        searchQuery = `${placeNameFallback} ${propertyAreaContext.areaName}`; 
-      } else {
-        searchQuery = url;
-      }
-
-      const functions = getFunctions();
-      const getGooglePlaceDetails = httpsCallable(functions, 'getGooglePlaceDetails');
-      const result = await getGooglePlaceDetails({
-        searchQuery,
+      // Always send the raw Maps URL (incl. maps.app.goo.gl) — server expands short links.
+      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+        mapsUrl: url,
         area: propertyAreaContext.areaName,
         usageCaller: PLACES_USAGE_CALLER.propertyFeatures,
       });
-      const googleData: any = result.data;
+      const placeNameFallback = String(googleData.name || '').trim();
       if (googleData.photoUrl) {
         try {
           googleData.photoUrl = await ensurePersistablePhotoUrl(googleData.photoUrl, {

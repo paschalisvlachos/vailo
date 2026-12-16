@@ -15,25 +15,42 @@ import { isAgent, isExcursionProvider, isOwner } from '../../lib/adminAccess';
 import { adminPath } from '../../lib/adminRoutes';
 import { countListingsTowardCapacity } from '../../lib/ownerListingQuota';
 
-/** Placeholder “what’s new” feed — replace with real product updates later. */
-const WHATS_NEW_MOCK = [
+/** Agency-facing product updates — newest first. Keep copy practical, not marketing fluff. */
+const WHATS_NEW = [
   {
-    id: '1',
-    title: 'Lorem ipsum dolor sit amet',
-    body: 'Consectetur adipiscing elit. Sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation.',
-    dateLabel: '19 Nov 2026',
+    id: 'listing-billing-pay',
+    title: 'Pay listing capacity from your portfolio',
+    body: 'When listings need payment, use Pay now or + Add more properties on the listings page. Unpaid and expired listings stay locked until you renew.',
+    dateLabel: '15 Dec 2026',
+    dateIso: '2026-12-15',
   },
   {
-    id: '2',
-    title: 'Ut enim ad minima veniam',
-    body: 'Quis nostrum exercitationem ullam corporis suscipit laboriosam, nisi ut aliquid ex ea commodi consequatur. Duis aute irure dolor in reprehenderit.',
-    dateLabel: '12 Nov 2026',
+    id: 'paid-year-counter',
+    title: 'Paid-year progress on your listings',
+    body: 'After yearly payment you’ll see a day counter (for example 12/365) and a reminder when the paid year is ending.',
+    dateLabel: '15 Dec 2026',
+    dateIso: '2026-12-15',
   },
   {
-    id: '3',
-    title: 'Excepteur sint occaecat cupidatat',
-    body: 'Non proident, sunt in culpa qui officia deserunt mollit anim id est laborum. Curabitur pretium tincidunt lacus — a placeholder for future release notes.',
-    dateLabel: '4 Nov 2026',
+    id: 'add-listing-modes',
+    title: 'Two ways to add a listing',
+    body: 'Add listing now offers Guided setup (Maps auto-fill) or AI Agent (build a draft from listing links).',
+    dateLabel: '8 Dec 2026',
+    dateIso: '2026-12-08',
+  },
+  {
+    id: 'maps-short-links',
+    title: 'Maps short links work in Magic Fill',
+    body: 'Paste maps.app.goo.gl or share.google links when filling a listing or local gem — Vailo expands them and pulls place details.',
+    dateLabel: '1 Dec 2026',
+    dateIso: '2026-12-01',
+  },
+  {
+    id: 'guest-portal-lock',
+    title: 'Guest portals follow payment status',
+    body: 'Guests only reach active listings. Pending payment or an ended paid year keeps the guest portal offline until you settle capacity.',
+    dateLabel: '24 Nov 2026',
+    dateIso: '2026-11-24',
   },
 ] as const;
 
@@ -55,57 +72,49 @@ function AgencyWhatsNewDashboard() {
         title="Dashboard"
         description="What’s new and your agency portfolio at a glance"
       />
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_240px] gap-5 lg:gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_220px] gap-4 lg:gap-5 items-start">
         <section aria-label="What's new">
-        <AdminCard className="p-5 sm:p-6">
-          <h2 className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-4">
-            What’s new
-          </h2>
-          <ol className="divide-y divide-gray-100">
-            {WHATS_NEW_MOCK.map((item, index) => (
-              <li
-                key={item.id}
-                className={`flex items-start gap-4 ${index === 0 ? 'pb-5' : 'py-5'} ${
-                  index === WHATS_NEW_MOCK.length - 1 ? 'pb-0' : ''
-                }`}
-              >
-                <span
-                  className="shrink-0 h-8 w-8 rounded-full bg-vailo-teal/10 text-vailo-teal text-sm font-bold flex items-center justify-center"
-                  aria-hidden
-                >
-                  {index + 1}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                    <h3 className="font-semibold text-vailo-dark text-base">{item.title}</h3>
-                    <time className="text-xs font-medium text-gray-400 tabular-nums shrink-0">
-                      {item.dateLabel}
-                    </time>
+          <AdminCard className="p-4 sm:p-5">
+            <h2 className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-2.5">
+              What’s new
+            </h2>
+            <ol className="divide-y divide-gray-100">
+              {WHATS_NEW.map((item) => (
+                <li key={item.id} className="flex items-baseline gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <time
+                    dateTime={item.dateIso}
+                    className="shrink-0 w-[4.75rem] text-[11px] font-medium text-gray-400 tabular-nums"
+                  >
+                    {item.dateLabel}
+                  </time>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-semibold text-vailo-dark text-sm leading-snug">
+                      {item.title}
+                    </h3>
+                    <p className="text-xs text-gray-500 mt-0.5 leading-snug">{item.body}</p>
                   </div>
-                  <p className="text-sm text-gray-600 mt-2 leading-relaxed">{item.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </AdminCard>
+                </li>
+              ))}
+            </ol>
+          </AdminCard>
         </section>
 
         <aside className="lg:sticky lg:top-24">
           <Link to={adminPath('/properties')}>
-            <AdminCard className="p-5 sm:p-6 hover:shadow-[0_8px_24px_-8px_rgba(40,42,57,0.22)] transition-all group">
-              <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-4">
+            <AdminCard className="p-4 sm:p-5 hover:shadow-[0_8px_24px_-8px_rgba(40,42,57,0.22)] transition-all group">
+              <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-3">
                 Your agency
               </p>
-              <div className="admin-icon-box mb-4 group-hover:bg-vailo-gold/15 group-hover:text-vailo-gold transition-colors">
-                <Building2 size={20} />
+              <div className="admin-icon-box mb-3 group-hover:bg-vailo-gold/15 group-hover:text-vailo-gold transition-colors">
+                <Building2 size={18} />
               </div>
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
                 Properties
               </p>
-              <p className="text-3xl font-bold text-vailo-dark tabular-nums mt-1">
+              <p className="text-2xl font-bold text-vailo-dark tabular-nums mt-0.5">
                 {agencyPropertyCount}
               </p>
-              <p className="text-sm text-gray-500 mt-2 leading-relaxed truncate" title={agencyName}>
+              <p className="text-sm text-gray-500 mt-1.5 leading-snug truncate" title={agencyName}>
                 {agencyName}
               </p>
             </AdminCard>

@@ -333,41 +333,22 @@ export default function PropertyTypes() {
         ? property.maxListings
         : assignedManager?.maxListings;
     const used = propertyTypes.length;
-    const freeAllowance = parseFreeListings(property?.freeListings);
     const paidBillableSlots = property?.paidBillableSlots;
-    const billing = withUnpaidBillableCapacity(
-      planListingBillingMarks(propertyTypes, freeAllowance, paidBillableSlots),
-      maxRaw,
-      freeAllowance
+    const billingPlan = planListingBillingMarks(
+      propertyTypes,
+      property?.freeListings,
+      paidBillableSlots
     );
+    // Use effective free allowance (floors at sticky free forever).
+    const freeAllowance = billingPlan.freeAllowance;
+    const billing = withUnpaidBillableCapacity(billingPlan, maxRaw, freeAllowance);
     const checkout = checkoutBillableSlots({
       maxListings: maxRaw,
       freeListings: freeAllowance,
       paidBillableSlots,
       pendingPaymentCount: billing.pendingPayment,
     });
-    if (!hasConfiguredListingCapacity(maxRaw)) {
-      if (!isPlatformAdmin) return null;
-      return {
-        max: null as number | null,
-        unlimited: false,
-        used,
-        remaining: null as number | null,
-        canCreate: true,
-        configured: false,
-        freeAllowance,
-        freeForever: billing.freeForever,
-        pendingPayment: billing.pendingPayment,
-        paid: billing.paid,
-        payableCount: billing.payableCount,
-        unpaidBillableCapacity: billing.unpaidBillableCapacity,
-        checkoutSlots: checkout.slots,
-        checkoutAnnualEur: checkout.annualEur,
-      };
-    }
-    return {
-      ...summarizeListingCapacity(maxRaw, used),
-      configured: true,
+    const billingFields = {
       freeAllowance,
       freeForever: billing.freeForever,
       pendingPayment: billing.pendingPayment,
@@ -377,29 +358,68 @@ export default function PropertyTypes() {
       checkoutSlots: checkout.slots,
       checkoutAnnualEur: checkout.annualEur,
     };
+    if (!hasConfiguredListingCapacity(maxRaw)) {
+      // Still expose billing marks so agencies with pending/unpaid slots are blocked
+      // (platform admins stay able to add regardless).
+      return {
+        max: null as number | null,
+        unlimited: false,
+        used,
+        remaining: null as number | null,
+        canCreate: isPlatformAdmin,
+        configured: false,
+        ...billingFields,
+      };
+    }
+    return {
+      ...summarizeListingCapacity(maxRaw, used, property?.listingCapacityExpiresAt),
+      configured: true,
+      ...billingFields,
+    };
   }, [
     property?.maxListings,
     property?.freeListings,
     property?.paidBillableSlots,
+    property?.listingCapacityExpiresAt,
     assignedManager?.maxListings,
     propertyTypes,
     isPlatformAdmin,
   ]);
 
+  /** Agency clients (agent/owner managing this portfolio) can pay; listing-only users cannot. */
   const isAgencyBillingPayer = useMemo(() => {
     if (isPlatformAdmin) return true;
-    return Boolean(profile?.id && property?.ownerId && profile.id === property.ownerId);
-  }, [isPlatformAdmin, profile?.id, property?.ownerId]);
+    if (isListingOnly || !profile?.id || !propertyId) return false;
+    if (profile.role !== 'agent' && profile.role !== 'owner') return false;
+    if (property?.ownerId && property.ownerId === profile.id) return true;
+    if (assignedManager?.id && assignedManager.id === profile.id) return true;
+    // Portfolio access: agent/owner session already scoped to agencies they manage.
+    return portfolioProperties.some((p) => p.id === propertyId);
+  }, [
+    isPlatformAdmin,
+    isListingOnly,
+    profile?.id,
+    profile?.role,
+    propertyId,
+    property?.ownerId,
+    assignedManager?.id,
+    portfolioProperties,
+  ]);
 
   const canPayListingCapacity = useMemo(() => {
-    if (!agencyCapacity || agencyCapacity.checkoutSlots <= 0) return false;
-    return isAgencyBillingPayer;
+    if (!agencyCapacity || !isAgencyBillingPayer) return false;
+    return (
+      agencyCapacity.checkoutSlots > 0 ||
+      agencyCapacity.pendingPayment > 0 ||
+      agencyCapacity.payableCount > 0
+    );
   }, [agencyCapacity, isAgencyBillingPayer]);
 
   const canBuyMoreListings = useMemo(() => {
+    if (!isAgencyBillingPayer) return false;
     if (!agencyCapacity?.configured || agencyCapacity.unlimited) return false;
     if (agencyCapacity.max == null || agencyCapacity.max < 1) return false;
-    return isAgencyBillingPayer;
+    return true;
   }, [agencyCapacity, isAgencyBillingPayer]);
 
   const yearProgress = useMemo(
@@ -427,6 +447,7 @@ export default function PropertyTypes() {
   );
 
   // Keep listing billing marks in sync with freeListings + prepaid billable capacity.
+  // Also raise freeListings when sticky free-forever listings exceed the stored allowance.
   useEffect(() => {
     if (!propertyId || propertyTypes.length === 0) return;
     const plan = planListingBillingMarks(
@@ -434,11 +455,18 @@ export default function PropertyTypes() {
       property?.freeListings,
       property?.paidBillableSlots
     );
-    if (plan.updates.length === 0) return;
+    const storedFree = parseFreeListings(property?.freeListings);
+    const needsFreeSync = plan.freeForever > storedFree;
+    if (plan.updates.length === 0 && !needsFreeSync) return;
 
     let cancelled = false;
     const run = async () => {
       try {
+        if (needsFreeSync) {
+          await updateDoc(doc(db, 'properties', propertyId), {
+            freeListings: plan.freeForever,
+          });
+        }
         // Firestore batches cap at 500 writes.
         for (let i = 0; i < plan.updates.length; i += 400) {
           if (cancelled) return;
@@ -732,6 +760,7 @@ export default function PropertyTypes() {
       return;
     }
     if (
+      !isPlatformAdmin &&
       hasPendingListingPayment(
         propertyTypes,
         property?.freeListings,
@@ -805,16 +834,6 @@ export default function PropertyTypes() {
       return;
     }
     if (
-      hasPendingListingPayment(
-        propertyTypes,
-        property?.freeListings,
-        property?.paidBillableSlots
-      )
-    ) {
-      toast.error('Pay outstanding listing capacity before adding listings.');
-      return;
-    }
-    if (
       !window.confirm(
         `Paste "${copiedListingClip.sourceListingName || 'listing'}" into ${property?.propertyName || 'this property'}? A new listing will be created with settings, local gems, and house guide. Reservations and analytics are not copied.`
       )
@@ -861,6 +880,7 @@ export default function PropertyTypes() {
     }
     if (
       !editingTypeId &&
+      !isPlatformAdmin &&
       hasPendingListingPayment(
         propertyTypes,
         property?.freeListings,
@@ -1109,15 +1129,21 @@ export default function PropertyTypes() {
   };
 
   const pendingPaymentBlocksAdd = (agencyCapacity?.pendingPayment ?? 0) > 0;
+  const paidYearExpired = Boolean(yearProgress?.expired);
+  // Agencies: block on pending payment, expired paid year, or full capacity.
+  // Platform admins: never blocked by billing (can still add listings).
   const addListingBlocked =
-    pendingPaymentBlocksAdd ||
-    (!isPlatformAdmin &&
-      agencyCapacity != null &&
-      agencyCapacity.configured &&
-      !agencyCapacity.canCreate);
+    !isPlatformAdmin &&
+    (pendingPaymentBlocksAdd ||
+      paidYearExpired ||
+      (agencyCapacity != null &&
+        agencyCapacity.configured &&
+        !agencyCapacity.canCreate));
   const addListingDisabledTitle = pendingPaymentBlocksAdd
     ? 'Pay outstanding listing capacity before adding listings'
-    : 'Listing capacity reached for this agency';
+    : paidYearExpired
+      ? 'Paid year ended. Renew before adding listings'
+      : 'Listing capacity reached for this agency';
   const addListingHref = adminPath(`/add-property?parent=${encodeURIComponent(propertyId)}`);
   const addListingAiHref = adminPath(
     `/listing-import?parent=${encodeURIComponent(propertyId)}`
@@ -1168,8 +1194,7 @@ export default function PropertyTypes() {
                 type="button"
                 variant="accent"
                 onClick={() => void handlePasteCopiedListing()}
-                disabled={isPastingListing || pendingPaymentBlocksAdd}
-                title={pendingPaymentBlocksAdd ? addListingDisabledTitle : undefined}
+                disabled={isPastingListing}
               >
                 {isPastingListing ? (
                   <Loader2 size={18} className="animate-spin" />
@@ -1297,13 +1322,17 @@ export default function PropertyTypes() {
                 {paymentReminder.message}
               </p>
             ) : null}
-            {agencyCapacity.checkoutSlots > 0 ? (
+            {canPayListingCapacity || agencyCapacity.checkoutSlots > 0 || agencyCapacity.payableCount > 0 ? (
               <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-amber-900">
-                    Pay for {agencyCapacity.checkoutSlots} billable listing
-                    {agencyCapacity.checkoutSlots === 1 ? '' : 's'} · €
-                    {agencyCapacity.checkoutAnnualEur}/year
+                    {agencyCapacity.checkoutSlots > 0
+                      ? `Pay for ${agencyCapacity.checkoutSlots} billable listing${
+                          agencyCapacity.checkoutSlots === 1 ? '' : 's'
+                        } · €${agencyCapacity.checkoutAnnualEur}/year`
+                      : `${agencyCapacity.payableCount} listing${
+                          agencyCapacity.payableCount === 1 ? '' : 's'
+                        } need payment`}
                   </p>
                   <p className="text-xs text-gray-600 mt-0.5">
                     €{FLAT_PRICE_EUR} per listing / year. Free slots (
@@ -1330,14 +1359,12 @@ export default function PropertyTypes() {
                     )}
                     Pay now
                   </AdminButton>
-                ) : null}
+                ) : isPlatformAdmin ? null : (
+                  <p className="text-xs text-amber-800 shrink-0">
+                    Ask your agency manager to complete payment.
+                  </p>
+                )}
               </div>
-            ) : agencyCapacity.payableCount > 0 ? (
-              <p className="text-xs text-amber-800 mt-3">
-                {agencyCapacity.payableCount} listing
-                {agencyCapacity.payableCount === 1 ? '' : 's'} need payment. Free slots (
-                {agencyCapacity.freeAllowance}) are never billed.
-              </p>
             ) : null}
             {canBuyMoreListings ? (
               <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
@@ -1436,8 +1463,7 @@ export default function PropertyTypes() {
                 <button
                   type="button"
                   onClick={() => void handlePasteCopiedListing()}
-                  disabled={isPastingListing || pendingPaymentBlocksAdd}
-                  title={pendingPaymentBlocksAdd ? addListingDisabledTitle : undefined}
+                  disabled={isPastingListing}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-vailo-teal text-white hover:bg-vailo-teal-hover disabled:opacity-50"
                 >
                   {isPastingListing ? <Loader2 size={14} className="animate-spin" /> : <ClipboardPaste size={14} />}
@@ -1608,13 +1634,13 @@ export default function PropertyTypes() {
                             onClick={() => void handleCloneClick(type)}
                             disabled={
                               cloningTypeId === type.id ||
-                              pendingPaymentBlocksAdd ||
+                              addListingBlocked ||
                               pendingLocked
                             }
                             title={
                               pendingLocked
                                 ? pendingLockTitle
-                                : pendingPaymentBlocksAdd
+                                : addListingBlocked
                                   ? addListingDisabledTitle
                                   : undefined
                             }
@@ -1809,13 +1835,13 @@ export default function PropertyTypes() {
                           onClick={() => void handleCloneClick(type)}
                           disabled={
                             cloningTypeId === type.id ||
-                            pendingPaymentBlocksAdd ||
+                            addListingBlocked ||
                             pendingLocked
                           }
                           title={
                             pendingLocked
                               ? pendingLockTitle
-                              : pendingPaymentBlocksAdd
+                              : addListingBlocked
                                 ? addListingDisabledTitle
                                 : undefined
                           }
@@ -2018,8 +2044,8 @@ export default function PropertyTypes() {
             <button
               type="button"
               onClick={() => void handleCloneClick(editingType)}
-              disabled={cloningTypeId === editingType.id || pendingPaymentBlocksAdd}
-              title={pendingPaymentBlocksAdd ? addListingDisabledTitle : undefined}
+              disabled={cloningTypeId === editingType.id || addListingBlocked}
+              title={addListingBlocked ? addListingDisabledTitle : undefined}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-vailo-teal hover:bg-vailo-teal/5 rounded-lg disabled:opacity-50"
             >
               {cloningTypeId === editingType.id ? (

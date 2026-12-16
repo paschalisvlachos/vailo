@@ -93,6 +93,11 @@ async function hydrateAgencyCapacity(firestore, property) {
   return { ...property, maxListings: ownerMax };
 }
 
+function isAgencyClientOwner(owner) {
+  const role = String(owner?.role || "").toLowerCase();
+  return role === "agent" || role === "owner";
+}
+
 async function assertCanBillAgency(firestore, authUid, propertyId) {
   const owner = await loadOwnerByAuthUid(firestore, authUid);
   if (!owner) {
@@ -103,10 +108,15 @@ async function assertCanBillAgency(firestore, authUid, propertyId) {
     throw new HttpsError("not-found", "Agency portfolio not found.");
   }
   let property = { id: propSnap.id, ...propSnap.data() };
-  if (!isPlatformAdminOwner(owner) && property.ownerId !== owner.id) {
+  const assignedOwnerId = String(property.ownerId || "").trim();
+  const isAssignedManager = Boolean(assignedOwnerId && assignedOwnerId === owner.id);
+  // Agency clients may pay for their portfolio; platform admins may pay for any agency.
+  if (!isPlatformAdminOwner(owner) && !isAssignedManager) {
     throw new HttpsError(
       "permission-denied",
-      "You can only pay for an agency assigned to your account."
+      isAgencyClientOwner(owner)
+        ? "You can only pay for your own agency portfolio."
+        : "You can only pay for an agency assigned to your account."
     );
   }
   property = await hydrateAgencyCapacity(firestore, property);

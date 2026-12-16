@@ -44,20 +44,29 @@ function previewDraftFromForm(form: ListingAgentPromptInput): WizardListingDraft
 export default function ListingAgentImportPage() {
   const toast = useToast();
   const [searchParams] = useSearchParams();
-  const { portfolioProperties } = useAdminSession();
+  const { profile, portfolioProperties, selectedAgencyId, isPlatformAdmin } =
+    useAdminSession();
   const lockedParentId = (searchParams.get('parent') || '').trim();
+  const agencyParentId =
+    lockedParentId ||
+    selectedAgencyId ||
+    portfolioProperties.find((p) => p.ownerId === profile?.id)?.id ||
+    portfolioProperties[0]?.id ||
+    '';
+  const effectiveParentId = isPlatformAdmin ? lockedParentId : agencyParentId;
 
   const [form, setForm] = useState<ListingAgentPromptInput>(EMPTY_FORM);
   const [fieldErrors, setFieldErrors] = useState<ListingAgentPromptFieldErrors>({});
   const [promptVisible, setPromptVisible] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const listingsBackPath = lockedParentId
-    ? adminPath(`/properties/${lockedParentId}/types`)
+  const listingsBackPath = effectiveParentId
+    ? adminPath(`/properties/${effectiveParentId}/types`)
     : adminPath('/properties');
-  const listingsBackLabel = lockedParentId ? 'Back to listings' : 'Back to Properties';
+  const listingsBackLabel = effectiveParentId ? 'Back to listings' : 'Back to Properties';
   const lockedParentName =
-    portfolioProperties.find((p) => p.id === lockedParentId)?.propertyName || lockedParentId;
+    portfolioProperties.find((p) => p.id === effectiveParentId)?.propertyName ||
+    effectiveParentId;
 
   const promptReady = isListingAgentPromptReady(form);
   const promptText = useMemo(
@@ -138,12 +147,14 @@ export default function ListingAgentImportPage() {
             </p>
           </div>
 
-          {lockedParentId ? (
+          {effectiveParentId ? (
             <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
               <p className="text-sm font-bold text-vailo-dark mb-1">Parent agency / portfolio</p>
               <p className="text-sm text-gray-700">{lockedParentName}</p>
               <p className="text-xs text-gray-500 mt-1.5">
-                This listing will be added to the agency you opened.
+                {isPlatformAdmin
+                  ? 'This listing will be added to the agency you opened.'
+                  : 'New listings are added to your signed-in agency portfolio.'}
               </p>
             </div>
           ) : null}

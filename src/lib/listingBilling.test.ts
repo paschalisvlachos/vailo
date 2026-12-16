@@ -86,6 +86,9 @@ describe('listingBilling', () => {
     expect(plan.statusById.c).toBe('free_forever');
     expect(plan.statusById.d).toBe('pending_payment');
     expect(plan.updates).toHaveLength(0);
+    // Display allowance floors at sticky free forever (never 3/0).
+    expect(plan.freeForever).toBe(3);
+    expect(plan.freeAllowance).toBe(3);
   });
 
   it('never rewrites paid listings', () => {

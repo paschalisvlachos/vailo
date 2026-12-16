@@ -52,6 +52,8 @@ export type CreatePropertyFromAddDraftInput = {
   listingOwnerId?: string;
   /** Attach listing under an existing parent property (agency portfolio). */
   existingPropertyId?: string;
+  /** Platform admins may add even when the agency has pending payment. */
+  bypassPendingPaymentGate?: boolean;
 };
 
 export type CreatePropertyFromAddDraftResult = {
@@ -179,6 +181,9 @@ export async function createPropertyFromAddDraft(
       throw new Error('Selected parent property was not found.');
     }
     const shellData = shellSnap.data() || {};
+    if (input.bypassPendingPaymentGate) {
+      return shellData;
+    }
     const existingTypesSnap = await getDocs(
       collection(db, 'properties', agencyPropertyId, 'propertyTypes')
     );

@@ -61,22 +61,49 @@ export default function AddPropertySetupPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const [searchParams] = useSearchParams();
-  const { profile, portfolioProperties, portfolioTypes, selectedAgencyId } = useAdminSession();
+  const {
+    profile,
+    portfolioProperties,
+    portfolioTypes,
+    selectedAgencyId,
+    isPlatformAdmin,
+  } = useAdminSession();
   const isCapacityUser = profile?.role === 'agent' || profile?.role === 'owner';
   const lockedParentId = (searchParams.get('parent') || '').trim();
+  const defaultAgencyParentId =
+    lockedParentId ||
+    selectedAgencyId ||
+    portfolioProperties.find((p) => p.ownerId === profile?.id)?.id ||
+    portfolioProperties[0]?.id ||
+    '';
   const [draft, setDraft] = useState<AddPropertyDraft>(() => {
     const stored = readAddPropertyDraft();
     const parentFromQuery = parentIdFromLocation();
+    const agencyDefault =
+      parentFromQuery ||
+      selectedAgencyId ||
+      portfolioProperties.find((p) => p.ownerId === profile?.id)?.id ||
+      portfolioProperties[0]?.id ||
+      '';
     const canResume =
       (stored.setupStep === 'around' || stored.setupStep === 'houseGuide') &&
       isWizardListingComplete(stored.listingDraft) &&
       (!parentFromQuery || stored.targetPropertyId === parentFromQuery);
     // Fresh visit from Properties should start clean; resume mid flow when listing is complete.
     if (canResume) {
-      return parentFromQuery ? { ...stored, targetPropertyId: parentFromQuery } : stored;
+      if (parentFromQuery) {
+        return { ...stored, targetPropertyId: parentFromQuery };
+      }
+      // Agencies always stay attached to their signed-in portfolio shell.
+      if (!isPlatformAdmin && agencyDefault && !stored.targetPropertyId) {
+        return { ...stored, targetPropertyId: agencyDefault };
+      }
+      return stored;
     }
     const fresh = emptyAddPropertyDraft();
-    fresh.targetPropertyId = parentFromQuery || selectedAgencyId || '';
+    fresh.targetPropertyId = isPlatformAdmin
+      ? parentFromQuery || selectedAgencyId || ''
+      : agencyDefault;
     return fresh;
   });
   const [photoFile, setPhotoFile] = useState<File | null>(null);
@@ -129,6 +156,17 @@ export default function AddPropertySetupPage() {
       return next;
     });
   }, [lockedParentId]);
+
+  // Agencies: always attach new listings to their signed-in portfolio shell.
+  useEffect(() => {
+    if (isPlatformAdmin || lockedParentId || !defaultAgencyParentId) return;
+    setDraft((prev) => {
+      if (prev.targetPropertyId === defaultAgencyParentId) return prev;
+      const next = { ...prev, targetPropertyId: defaultAgencyParentId };
+      writeAddPropertyDraft(next);
+      return next;
+    });
+  }, [isPlatformAdmin, lockedParentId, defaultAgencyParentId]);
 
   /** Always merge via functional state — never spread a stale `draft` closure. */
   const patchListing = useCallback((next: WizardListingDraft) => {
@@ -423,7 +461,11 @@ export default function AddPropertySetupPage() {
         ownerId: isCapacityUser && profile?.id ? profile.id : undefined,
         agencyName: isCapacityUser ? agencyName : agencyName || undefined,
         listingOwnerId: profile?.role === 'owner' && profile.id ? profile.id : undefined,
-        existingPropertyId: draft.targetPropertyId || undefined,
+        existingPropertyId:
+          (isPlatformAdmin
+            ? draft.targetPropertyId
+            : draft.targetPropertyId || defaultAgencyParentId) || undefined,
+        bypassPendingPaymentGate: isPlatformAdmin,
       });
 
       const seedPatch = houseGuideSeedToFormPatch(houseGuideSeed);
@@ -551,46 +593,46 @@ export default function AddPropertySetupPage() {
 
           {setupStep === 'listing' ? (
             <>
-              {lockedParentId ? (
-                <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
-                  <p className="text-sm font-bold text-vailo-dark mb-1">Parent agency / portfolio</p>
-                  <p className="text-sm text-gray-700">{lockedParentName}</p>
-                  <p className="text-xs text-gray-500 mt-1.5">
-                    This listing will be added to the agency you opened.
-                  </p>
-                </div>
-              ) : portfolioProperties.length > 0 ? (
-                <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
-                  <label
-                    htmlFor="targetPropertyId"
-                    className="block text-sm font-bold text-vailo-dark mb-1.5"
-                  >
-                    Parent agency / portfolio
-                  </label>
-                  <p className="text-xs text-gray-500 mb-2.5">
-                    Choose which parent property this listing belongs to. Leave empty only if you
-                    want a new parent shell.
-                  </p>
-                  <select
-                    id="targetPropertyId"
-                    value={draft.targetPropertyId}
-                    onChange={(e) =>
-                      persist({ ...draft, listingDraft, targetPropertyId: e.target.value })
-                    }
-                    className="w-full max-w-xl rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-vailo-dark outline-none focus:ring-2 focus:ring-vailo-teal/30"
-                  >
-                    <option value="">
-                      {isCapacityUser
-                        ? 'Default portfolio (auto)'
-                        : 'Create new parent property'}
-                    </option>
-                    {portfolioProperties.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.propertyName || p.id}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              {isPlatformAdmin ? (
+                lockedParentId ? (
+                  <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
+                    <p className="text-sm font-bold text-vailo-dark mb-1">
+                      Parent agency / portfolio
+                    </p>
+                    <p className="text-sm text-gray-700">{lockedParentName}</p>
+                    <p className="text-xs text-gray-500 mt-1.5">
+                      This listing will be added to the agency you opened.
+                    </p>
+                  </div>
+                ) : portfolioProperties.length > 0 ? (
+                  <div className="mb-5 rounded-2xl border border-slate-100 bg-white p-4 sm:p-5">
+                    <label
+                      htmlFor="targetPropertyId"
+                      className="block text-sm font-bold text-vailo-dark mb-1.5"
+                    >
+                      Parent agency / portfolio
+                    </label>
+                    <p className="text-xs text-gray-500 mb-2.5">
+                      Choose which parent property this listing belongs to. Leave empty only if you
+                      want a new parent shell.
+                    </p>
+                    <select
+                      id="targetPropertyId"
+                      value={draft.targetPropertyId}
+                      onChange={(e) =>
+                        persist({ ...draft, listingDraft, targetPropertyId: e.target.value })
+                      }
+                      className="w-full max-w-xl rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-vailo-dark outline-none focus:ring-2 focus:ring-vailo-teal/30"
+                    >
+                      <option value="">Create new parent property</option>
+                      {portfolioProperties.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.propertyName || p.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : null
               ) : null}
               <PropertyWizardListingStep
                 value={listingDraft}

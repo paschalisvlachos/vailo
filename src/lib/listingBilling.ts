@@ -104,7 +104,7 @@ export function planListingBillingMarks(
   freeListingsRaw: unknown,
   paidBillableSlotsRaw: unknown = 0
 ): ListingBillingPlan {
-  const freeAllowance = parseFreeListings(freeListingsRaw);
+  const configuredFree = parseFreeListings(freeListingsRaw);
   const paidBillableSlots = parsePaidBillableSlots(paidBillableSlotsRaw);
   const ordered = [...listings].sort((a, b) =>
     listingSortKey(a).localeCompare(listingSortKey(b))
@@ -124,6 +124,10 @@ export function planListingBillingMarks(
       stickyFree += 1;
     }
   }
+
+  // Sticky free forever always counts toward the complimentary allowance
+  // (never show e.g. 3/0 when three listings are already free forever).
+  const freeAllowance = Math.max(configuredFree, stickyFree);
 
   let freeSlotsLeft = Math.max(0, freeAllowance - stickyFree);
   for (const listing of ordered) {

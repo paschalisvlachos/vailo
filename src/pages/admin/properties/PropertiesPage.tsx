@@ -14,14 +14,17 @@ import {
   QrCode,
   Smartphone,
   Loader2,
+  CreditCard,
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { collection, collectionGroup, onSnapshot } from 'firebase/firestore';
-import { db } from '../../../lib/firebase';
+import { httpsCallable } from 'firebase/functions';
+import { cloudFunctions, db } from '../../../lib/firebase';
 import { useToast } from '../../../context/ToastContext';
 import { deletePropertyListing } from '../../../lib/deletePropertyListing';
 import { clonePropertyListing } from '../../../lib/clonePropertyListing';
 import AdminPageHeader, {
+  AdminButton,
   AdminCard,
   AdminEmptyState,
 } from '../../../components/admin/AdminPageHeader';
@@ -30,6 +33,7 @@ import GuestPortalPhonePreviewModal from '../../../components/admin/GuestPortalP
 import { useAdminSession } from '../../../context/AdminSessionContext';
 import { canAccessPropertyId } from '../../../lib/adminAccess';
 import { adminPath } from '../../../lib/adminRoutes';
+import { httpsCallableMessage } from '../../../lib/callableError';
 import { buildAdminGuestPortalPreviewUrl } from '../../../lib/guestAccess';
 import {
   buildGuestPortalPublicListingUrl,
@@ -41,12 +45,20 @@ import {
   countListingsTowardCapacity,
   formatMaxListingsLabel,
   hasConfiguredListingCapacity,
+  parseMaxListings,
   summarizeListingCapacity,
+  UNLIMITED_LISTINGS,
 } from '../../../lib/ownerListingQuota';
 import {
+  checkoutBillableSlots,
+  FLAT_PRICE_EUR,
+  hasPendingListingPayment,
   isListingBillingLocked,
   listingBillingBadge,
+  listingPaymentReminder,
+  listingYearProgress,
   parseListingBillingStatus,
+  planListingBillingMarks,
 } from '../../../lib/listingBilling';
 
 type ListingSort = 'title_asc' | 'name_desc';
@@ -61,6 +73,10 @@ type AgencyShell = {
   urlSlug?: string;
   guestPortalAccessRequired?: boolean;
   listingCapacityExpiresAt?: string;
+  listingCapacityPaidAt?: string;
+  maxListings?: unknown;
+  freeListings?: unknown;
+  paidBillableSlots?: unknown;
 };
 
 type ListingRow = {
@@ -118,6 +134,8 @@ export default function PropertiesPage() {
     title: string;
     url: string;
   } | null>(null);
+  const [isPayingCapacity, setIsPayingCapacity] = useState(false);
+  const [buyMoreSlots, setBuyMoreSlots] = useState(1);
 
   useEffect(() => {
     try {
@@ -208,8 +226,169 @@ export default function PropertiesPage() {
     return summarizeListingCapacity(profile.maxListings, used, profile.planExpiresAt);
   }, [profile, isPlatformAdmin, portfolioProperties, portfolioTypes]);
 
-  const canAddListing = isPlatformAdmin || Boolean(capacity?.canCreate);
+  const agencyPendingPaymentBlocksAdd = useMemo(() => {
+    if (isPlatformAdmin || !profile) return false;
+    const managedIds = new Set(
+      portfolioProperties
+        .filter((p) => p.ownerId === profile.id)
+        .map((p) => p.id)
+    );
+    if (managedIds.size === 0) return false;
+    for (const propertyId of managedIds) {
+      const agency = agenciesById[propertyId];
+      const agencyListings = listings
+        .filter((l) => l.propertyId === propertyId)
+        .map((l) => ({
+          id: l.id,
+          createdAt:
+            typeof l.raw.createdAt === 'string' ? l.raw.createdAt : null,
+          billingStatus: l.raw.billingStatus,
+        }));
+      if (
+        hasPendingListingPayment(
+          agencyListings,
+          agency?.freeListings,
+          agency?.paidBillableSlots
+        )
+      ) {
+        return true;
+      }
+      if (
+        agency?.listingCapacityExpiresAt &&
+        new Date(agency.listingCapacityExpiresAt).getTime() <= Date.now()
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }, [isPlatformAdmin, profile, portfolioProperties, agenciesById, listings]);
+
+  const canAddListing =
+    isPlatformAdmin ||
+    (Boolean(capacity?.canCreate) && !agencyPendingPaymentBlocksAdd);
   const canMutateListing = isPlatformAdmin || Boolean(capacity);
+  const addListingDisabledTitle = agencyPendingPaymentBlocksAdd
+    ? 'Pay outstanding listing capacity before adding listings'
+    : 'Listing capacity reached for this agency';
+
+  /** Primary agency shell the signed-in agent/owner can pay for (full AgencyShell fields). */
+  const billingAgency = useMemo((): AgencyShell | null => {
+    if (isPlatformAdmin || !profile?.id) return null;
+    if (profile.role !== 'agent' && profile.role !== 'owner') return null;
+    const fromAgencies = agencies.find((a) => a.ownerId === profile.id);
+    if (fromAgencies) return fromAgencies;
+    const portfolioId = portfolioProperties.find((p) => p.ownerId === profile.id)?.id;
+    if (!portfolioId) return null;
+    return agenciesById[portfolioId] || null;
+  }, [isPlatformAdmin, profile?.id, profile?.role, portfolioProperties, agencies, agenciesById]);
+
+  /** Full agency capacity + billing bar (same shape as admin PropertyTypes). */
+  const agencyCapacityBar = useMemo(() => {
+    if (!billingAgency) return null;
+    const agencyListings = listings
+      .filter((l) => l.propertyId === billingAgency.id)
+      .map((l) => ({
+        id: l.id,
+        createdAt: typeof l.raw.createdAt === 'string' ? l.raw.createdAt : null,
+        billingStatus: l.raw.billingStatus,
+      }));
+    const used = agencyListings.length;
+    const maxRaw =
+      billingAgency.maxListings != null &&
+      hasConfiguredListingCapacity(billingAgency.maxListings)
+        ? billingAgency.maxListings
+        : profile?.maxListings;
+    const billing = planListingBillingMarks(
+      agencyListings,
+      billingAgency.freeListings,
+      billingAgency.paidBillableSlots
+    );
+    const freeAllowance = billing.freeAllowance;
+    const checkout = checkoutBillableSlots({
+      maxListings: maxRaw,
+      freeListings: freeAllowance,
+      paidBillableSlots: billingAgency.paidBillableSlots,
+      pendingPaymentCount: billing.pendingPayment,
+    });
+    const max = parseMaxListings(maxRaw);
+    const configured = hasConfiguredListingCapacity(maxRaw);
+    const unlimited = max === UNLIMITED_LISTINGS;
+    const remaining =
+      !configured || max == null || unlimited ? null : Math.max(0, max - used);
+    const yearProgress = listingYearProgress(
+      billingAgency.listingCapacityPaidAt,
+      billingAgency.listingCapacityExpiresAt
+    );
+    return {
+      propertyId: billingAgency.id,
+      configured,
+      unlimited,
+      max,
+      used,
+      remaining,
+      freeAllowance,
+      freeForever: billing.freeForever,
+      pendingPayment: billing.pendingPayment,
+      paid: billing.paid,
+      payableCount: billing.payableCount,
+      checkoutSlots: checkout.slots,
+      checkoutAnnualEur: checkout.annualEur,
+      yearProgress,
+      paymentReminder: listingPaymentReminder(yearProgress, 30),
+    };
+  }, [billingAgency, listings, profile?.maxListings]);
+
+  const canPayFromListingsPage = Boolean(
+    agencyCapacityBar &&
+      (agencyCapacityBar.checkoutSlots > 0 ||
+        agencyCapacityBar.pendingPayment > 0 ||
+        agencyCapacityBar.payableCount > 0)
+  );
+
+  const canBuyMoreFromListingsPage = Boolean(
+    agencyCapacityBar?.configured &&
+      !agencyCapacityBar.unlimited &&
+      agencyCapacityBar.max != null &&
+      agencyCapacityBar.max >= 1
+  );
+
+  const startListingCapacityCheckout = async (input: {
+    mode?: 'settle' | 'buy_more';
+    extraSlots?: number;
+  }) => {
+    if (!agencyCapacityBar?.propertyId || isPayingCapacity) return;
+    setIsPayingCapacity(true);
+    try {
+      const createCheckout = httpsCallable<
+        { propertyId: string; mode?: string; extraSlots?: number },
+        { checkoutUrl?: string }
+      >(cloudFunctions, 'createAgencyListingCheckout', { timeout: 60000 });
+      const res = await createCheckout({
+        propertyId: agencyCapacityBar.propertyId,
+        mode: input.mode || 'settle',
+        ...(input.extraSlots != null ? { extraSlots: input.extraSlots } : {}),
+      });
+      const url = String(res.data?.checkoutUrl || '').trim();
+      if (!url) throw new Error('Checkout URL missing');
+      window.location.assign(url);
+    } catch (err) {
+      toast.error(
+        httpsCallableMessage(err, 'Could not start payment. Please try again.')
+      );
+      setIsPayingCapacity(false);
+    }
+  };
+
+  const handlePayListingCapacity = async () => {
+    if (!canPayFromListingsPage) return;
+    await startListingCapacityCheckout({ mode: 'settle' });
+  };
+
+  const handleBuyMoreListings = async () => {
+    if (!canBuyMoreFromListingsPage) return;
+    const slots = Math.max(1, Math.min(50, Math.floor(buyMoreSlots) || 1));
+    await startListingCapacityCheckout({ mode: 'buy_more', extraSlots: slots });
+  };
 
   const visibleListings = useMemo(() => {
     if (isPlatformAdmin) return listings;
@@ -388,41 +567,251 @@ export default function PropertiesPage() {
         }
         icon={<Building2 size={26} />}
         action={
-          canAddListing ? (
+          canMutateListing || isPlatformAdmin ? (
             <AddListingModeMenu
               guidedHref={adminPath('/add-property')}
               className="w-full sm:w-auto"
+              disabled={!canAddListing}
+              disabledTitle={addListingDisabledTitle}
             />
           ) : undefined
         }
       />
 
-      {capacity && (
+      {(agencyCapacityBar || capacity) && (
         <AdminCard className="p-4 sm:p-5 mb-5">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
-                Capacity
-              </p>
-              <p className="text-xl font-bold text-vailo-dark">
-                {capacity.unlimited ? 'Unlimited' : formatMaxListingsLabel(capacity.max)}
-              </p>
+          {agencyCapacityBar ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Capacity
+                  </p>
+                  <p className="text-xl font-bold text-vailo-dark">
+                    {!agencyCapacityBar.configured
+                      ? 'Not set'
+                      : agencyCapacityBar.unlimited
+                        ? 'Unlimited'
+                        : formatMaxListingsLabel(agencyCapacityBar.max)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Listings used
+                  </p>
+                  <p className="text-xl font-bold text-vailo-dark tabular-nums">
+                    {agencyCapacityBar.used}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Remaining
+                  </p>
+                  <p className="text-xl font-bold text-vailo-dark tabular-nums">
+                    {!agencyCapacityBar.configured
+                      ? '—'
+                      : agencyCapacityBar.unlimited
+                        ? 'Unlimited'
+                        : agencyCapacityBar.remaining ?? 0}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Free forever
+                  </p>
+                  <p className="text-xl font-bold text-emerald-700 tabular-nums">
+                    {agencyCapacityBar.freeForever}
+                    <span className="text-sm font-semibold text-gray-400">
+                      /{agencyCapacityBar.freeAllowance}
+                    </span>
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Pending payment
+                  </p>
+                  <p className="text-xl font-bold text-amber-700 tabular-nums">
+                    {agencyCapacityBar.pendingPayment}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                    Paid
+                  </p>
+                  <p className="text-xl font-bold text-vailo-teal tabular-nums">
+                    {agencyCapacityBar.paid}
+                  </p>
+                </div>
+              </div>
+
+              {agencyCapacityBar.yearProgress ? (
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 border-t border-gray-100 pt-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                      Paid year
+                    </p>
+                    <p className="text-lg font-bold text-vailo-dark tabular-nums">
+                      {agencyCapacityBar.yearProgress.counterLabel}
+                    </p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      {agencyCapacityBar.yearProgress.expired
+                        ? 'Paid year ended'
+                        : `${agencyCapacityBar.yearProgress.daysRemaining} day${
+                            agencyCapacityBar.yearProgress.daysRemaining === 1 ? '' : 's'
+                          } remaining`}
+                      {agencyCapacityBar.yearProgress.expiresAt
+                        ? ` · ends ${new Date(
+                            agencyCapacityBar.yearProgress.expiresAt
+                          ).toLocaleDateString()}`
+                        : ''}
+                    </p>
+                  </div>
+                  <div className="h-2 w-full sm:w-48 rounded-full bg-gray-100 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${
+                        agencyCapacityBar.yearProgress.expired
+                          ? 'bg-amber-500'
+                          : 'bg-vailo-teal'
+                      }`}
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round(
+                            (agencyCapacityBar.yearProgress.dayOfYear /
+                              agencyCapacityBar.yearProgress.totalDays) *
+                              100
+                          )
+                        )}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {agencyCapacityBar.paymentReminder ? (
+                <p
+                  className={`mt-3 text-xs font-medium ${
+                    agencyCapacityBar.paymentReminder.tone === 'expired'
+                      ? 'text-amber-900'
+                      : 'text-amber-800'
+                  }`}
+                >
+                  {agencyCapacityBar.paymentReminder.message}
+                </p>
+              ) : null}
+
+              {canPayFromListingsPage ? (
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-amber-900">
+                      {agencyCapacityBar.checkoutSlots > 0
+                        ? `Pay for ${agencyCapacityBar.checkoutSlots} billable listing${
+                            agencyCapacityBar.checkoutSlots === 1 ? '' : 's'
+                          } · €${agencyCapacityBar.checkoutAnnualEur}/year`
+                        : `${agencyCapacityBar.payableCount} listing${
+                            agencyCapacityBar.payableCount === 1 ? '' : 's'
+                          } need payment`}
+                    </p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      €{FLAT_PRICE_EUR} per listing / year. Free slots (
+                      {agencyCapacityBar.freeAllowance}) are never billed
+                      {agencyCapacityBar.pendingPayment > 0
+                        ? ` · ${agencyCapacityBar.pendingPayment} listing${
+                            agencyCapacityBar.pendingPayment === 1 ? '' : 's'
+                          } pending`
+                        : ''}
+                      .
+                    </p>
+                  </div>
+                  <AdminButton
+                    type="button"
+                    variant="accent"
+                    onClick={() => void handlePayListingCapacity()}
+                    disabled={isPayingCapacity}
+                    className="shrink-0"
+                  >
+                    {isPayingCapacity ? (
+                      <Loader2 size={18} className="animate-spin" />
+                    ) : (
+                      <CreditCard size={18} />
+                    )}
+                    Pay now
+                  </AdminButton>
+                </div>
+              ) : null}
+
+              {canBuyMoreFromListingsPage ? (
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-vailo-dark">
+                      + Add more properties
+                    </p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      Add paid capacity at €{FLAT_PRICE_EUR}/listing/year. Free slots stay free.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label className="sr-only" htmlFor="agency-buy-more-listings-count">
+                      Extra listings
+                    </label>
+                    <input
+                      id="agency-buy-more-listings-count"
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={buyMoreSlots}
+                      onChange={(e) => {
+                        const n = Math.floor(Number(e.target.value) || 1);
+                        setBuyMoreSlots(Math.max(1, Math.min(50, n)));
+                      }}
+                      className="w-16 rounded-lg border border-gray-200 px-2 py-2 text-sm font-semibold text-vailo-dark tabular-nums"
+                    />
+                    <span className="text-xs text-gray-500">
+                      · €{FLAT_PRICE_EUR * Math.max(1, Math.min(50, buyMoreSlots || 1))}/year
+                    </span>
+                    <AdminButton
+                      type="button"
+                      variant="secondary"
+                      onClick={() => void handleBuyMoreListings()}
+                      disabled={isPayingCapacity}
+                    >
+                      {isPayingCapacity ? (
+                        <Loader2 size={18} className="animate-spin" />
+                      ) : (
+                        <CreditCard size={18} />
+                      )}
+                      + Add more properties
+                    </AdminButton>
+                  </div>
+                </div>
+              ) : null}
+            </>
+          ) : capacity ? (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                  Capacity
+                </p>
+                <p className="text-xl font-bold text-vailo-dark">
+                  {capacity.unlimited ? 'Unlimited' : formatMaxListingsLabel(capacity.max)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                  Listings used
+                </p>
+                <p className="text-xl font-bold text-vailo-dark tabular-nums">{capacity.used}</p>
+              </div>
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
+                  Remaining
+                </p>
+                <p className="text-xl font-bold text-vailo-dark tabular-nums">
+                  {capacity.unlimited ? 'Unlimited' : capacity.remaining}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
-                Listings used
-              </p>
-              <p className="text-xl font-bold text-vailo-dark tabular-nums">{capacity.used}</p>
-            </div>
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-1">
-                Remaining
-              </p>
-              <p className="text-xl font-bold text-vailo-dark tabular-nums">
-                {capacity.unlimited ? 'Unlimited' : capacity.remaining}
-              </p>
-            </div>
-          </div>
+          ) : null}
         </AdminCard>
       )}
 
@@ -496,8 +885,12 @@ export default function PropertiesPage() {
                 : 'Add a property listing to set up guest portals, local gems, and house guides.'
           }
           action={
-            canAddListing ? (
-              <AddListingModeMenu guidedHref={adminPath('/add-property')} />
+            canMutateListing || isPlatformAdmin ? (
+              <AddListingModeMenu
+                guidedHref={adminPath('/add-property')}
+                disabled={!canAddListing}
+                disabledTitle={addListingDisabledTitle}
+              />
             ) : undefined
           }
         />

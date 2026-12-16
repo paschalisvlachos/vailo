@@ -271,16 +271,16 @@ export default function PropertiesPage() {
     ? 'Pay outstanding listing capacity before adding listings'
     : 'Listing capacity reached for this agency';
 
-  /** Primary agency shell the signed-in agent/owner can pay for. */
-  const billingAgency = useMemo(() => {
+  /** Primary agency shell the signed-in agent/owner can pay for (full AgencyShell fields). */
+  const billingAgency = useMemo((): AgencyShell | null => {
     if (isPlatformAdmin || !profile?.id) return null;
     if (profile.role !== 'agent' && profile.role !== 'owner') return null;
-    return (
-      portfolioProperties.find((p) => p.ownerId === profile.id) ||
-      agencies.find((a) => a.ownerId === profile.id) ||
-      null
-    );
-  }, [isPlatformAdmin, profile?.id, profile?.role, portfolioProperties, agencies]);
+    const fromAgencies = agencies.find((a) => a.ownerId === profile.id);
+    if (fromAgencies) return fromAgencies;
+    const portfolioId = portfolioProperties.find((p) => p.ownerId === profile.id)?.id;
+    if (!portfolioId) return null;
+    return agenciesById[portfolioId] || null;
+  }, [isPlatformAdmin, profile?.id, profile?.role, portfolioProperties, agencies, agenciesById]);
 
   /** Full agency capacity + billing bar (same shape as admin PropertyTypes). */
   const agencyCapacityBar = useMemo(() => {

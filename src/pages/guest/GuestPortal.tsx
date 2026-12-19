@@ -4,6 +4,7 @@ import { collection, query, where, getDocs, doc, getDoc, updateDoc } from 'fireb
 import { db } from '../../lib/firebase';
 const AiExpertView = lazy(() => import('./AiExpertView'));
 const GuestPropertyAssistant = lazy(() => import('../../components/guest/GuestPropertyAssistant'));
+const GuestAskVailo = lazy(() => import('../../components/guest/GuestAskVailo'));
 const GuestExcursions = lazy(() => import('../../components/guest/GuestExcursions'));
 const GuestSavedLocalGems = lazy(() => import('../../components/guest/GuestSavedLocalGems'));
 const GuestExplore = lazy(() => import('../../components/guest/GuestExplore'));
@@ -370,7 +371,15 @@ function GuestPortalPage({
   const [error, setError] = useState<string | null>(null);
 
   const [activeView, setActiveView] = useState<
-    'portal' | 'aiExpert' | 'assistant' | 'excursions' | 'explore' | 'savedGems' | 'book' | 'stay'
+    | 'portal'
+    | 'aiExpert'
+    | 'assistant'
+    | 'askVailo'
+    | 'excursions'
+    | 'explore'
+    | 'savedGems'
+    | 'book'
+    | 'stay'
   >('portal');
   const [copiedWifi, setCopiedWifi] = useState(false);
   const [propertyMapOpen, setPropertyMapOpen] = useState(false);
@@ -687,6 +696,7 @@ function GuestPortalPage({
     setActiveView('aiExpert');
   }, [track]);
   const openAssistant = useCallback(() => setActiveView('assistant'), []);
+  const openAskVailo = useCallback(() => setActiveView('askVailo'), []);
   const openExplore = useCallback(() => setActiveView('explore'), []);
   const openSavedGems = useCallback(() => setActiveView('savedGems'), []);
   const [bookCategoryId, setBookCategoryId] = useState('');
@@ -1312,6 +1322,26 @@ function GuestPortalPage({
               isMobileFramePreview={isMobileFramePreview}
             />
           </Suspense>
+        ) : activeView === 'askVailo' ? (
+          <Suspense fallback={<GuestSubviewFallback />}>
+            <GuestAskVailo
+              propertyId={propertyId}
+              typeId={typeId}
+              property={property}
+              propertyType={typeData}
+              guide={guide}
+              onClose={() => setActiveView('portal')}
+              onOpenPrivacy={() => setLegalModal('privacy')}
+              onOpenTerms={() => setLegalModal('terms')}
+              onOpenReport={() => {
+                setActiveView('portal');
+                setReportSheetOpen(true);
+              }}
+              onOpenBookArrange={() => openBook()}
+              onOpenLiveLikeLocal={openLiveLikeLocal}
+              isMobileFramePreview={isMobileFramePreview}
+            />
+          </Suspense>
         ) : (
           <Suspense fallback={<GuestSubviewFallback />}>
             <GuestPropertyAssistant
@@ -1319,23 +1349,23 @@ function GuestPortalPage({
               typeId={typeId}
               property={property}
               propertyType={typeData}
-            guide={guide}
-            onClose={() => setActiveView('portal')}
-            onOpenPrivacy={() => setLegalModal('privacy')}
-            onOpenTerms={() => setLegalModal('terms')}
-            onOpenReport={() => {
-              setActiveView('portal');
-              setReportSheetOpen(true);
-            }}
-            isMobileFramePreview={isMobileFramePreview}
-          />
+              guide={guide}
+              onClose={() => setActiveView('portal')}
+              onOpenPrivacy={() => setLegalModal('privacy')}
+              onOpenTerms={() => setLegalModal('terms')}
+              onOpenReport={() => {
+                setActiveView('portal');
+                setReportSheetOpen(true);
+              }}
+              isMobileFramePreview={isMobileFramePreview}
+            />
           </Suspense>
         )}
 
         {!checkInOpen && (
           <GuestPortalBottomNav
             activeTab={
-              activeView === 'assistant'
+              activeView === 'askVailo'
                 ? 'assistant'
                 : activeView === 'explore' || activeView === 'savedGems'
                   ? 'explore'
@@ -1350,7 +1380,7 @@ function GuestPortalPage({
               setBookCategoryId('');
               setActiveView('portal');
             }}
-            onAssistant={openAssistant}
+            onAssistant={openAskVailo}
             onBook={() => openBook()}
             onExplore={openExplore}
             onStay={openStay}

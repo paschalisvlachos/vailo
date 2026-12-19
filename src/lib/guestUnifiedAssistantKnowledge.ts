@@ -5,7 +5,7 @@ import {
   formatExcursionPrice,
 } from './excursion';
 import type { GuestExcursionListing } from './guestExcursions';
-import type { LocalTrailRecord } from './localTrailsGuest';
+import type { LocalTrailRecord } from './localTrailsCore';
 import { resolveLocalizedString } from './propertyContentLocales';
 
 const MAX_GEMS = 60;

@@ -7,7 +7,7 @@ import {
   featureBelongsToCategory,
   gemBelongsToCategory,
 } from './categoryLocale';
-import { isHikingTrailsCategory, trailCoords, type LocalTrailRecord } from './localTrailsGuest';
+import { isHikingTrailsCategory, trailCoords, type LocalTrailRecord } from './localTrailsCore';
 import { resolveLocalizedString } from './propertyContentLocales';
 
 const MAX_LOCAL_PLACES = 6;

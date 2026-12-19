@@ -56,6 +56,13 @@ const STALE_GUEST_UI_OVERRIDES: Partial<Record<GuestUiStringKey, string[]>> = {
     'AI Chatbot',
     'KI-Chatbot',
     'Chatbot IA',
+    'Property Info',
+    'Πληροφορίες καταλύματος',
+    'Unterkunftsinfos',
+    'Infos du logement',
+    'Info sulla struttura',
+    'AI Chatbox',
+    'AI Vacation Assistant',
   ],
   assistantPropertySub: [
     'Ask about your stay anytime: Wi‑Fi, check-out, appliances (by model), house rules — or send a photo for help.',
@@ -78,6 +85,16 @@ const STALE_GUEST_UI_OVERRIDES: Partial<Record<GuestUiStringKey, string[]>> = {
     'Chiedi qualsiasi cosa sulla struttura e sul tuo soggiorno',
     'Chiedi qualsiasi cosa sul tuo alloggio',
     'Chiedi qualsiasi cosa sul tuo soggiorno',
+    'Ask anything about the property',
+    'Ρωτήστε οτιδήποτε για το κατάλυμα',
+    'Fragen Sie alles zur Unterkunft',
+    'Posez toutes vos questions sur le logement',
+    'Chiedi qualsiasi cosa sulla struttura',
+    'Ask about the stay, local places, and experiences',
+    'Ρωτήστε για τη διαμονή, τοπικά σημεία και εμπειρίες',
+    'Fragen zum Aufenthalt, zu Orten und Erlebnissen',
+    'Questions sur le séjour, les adresses et les expériences',
+    'Chiedi del soggiorno, dei luoghi e delle esperienze',
   ],
   bookArrangeHomeTitle: ['Book & Arrange'],
   bookArrangeHomeSub: ['Turn good holidays into unforgettable ones.'],
@@ -94,6 +111,16 @@ const STALE_GUEST_UI_OVERRIDES: Partial<Record<GuestUiStringKey, string[]>> = {
     'z. B. Ort oder Region',
     'ex. ville ou région',
     'es. paese o zona',
+  ],
+  assistantWelcomeBody: [
+    "Hello! I'm glad you're here — ask me about the house (Wi-Fi, check-out, appliances, parking, house rules), local places and day ideas, or excursions you can book. If something is not in our records, I will still help with general guidance.",
+    "Hello! I'm glad you're here — ask me anything about your stay: Wi-Fi, check-out, appliances (I can help with specific models when your host has listed them), parking, or house rules. For restaurants and day plans, try Live like a local on the home screen.",
+  ],
+  assistantPlaceholder: [
+    'Ask about the stay, local places, or experiences…',
+  ],
+  assistantConsentBody: [
+    'This assistant answers questions about your stay, the house guide, local places, and experiences. If something is not in our records, it still replies with helpful general guidance. Conversations may be logged to improve service. Do not share sensitive personal data.',
   ],
 };
 

@@ -10,7 +10,7 @@ import {
 } from './categoryLocale';
 import { shouldDropAreasCommercialAiPick } from './areasPickFilter';
 import { getCategoryKnowledgeMode } from './liveLikeLocalCategories';
-import { isHikingTrailsCategory } from './localTrailsGuest';
+import { isHikingTrailsCategory } from './localTrailsCore';
 import { logPickEvent } from './aiExpertPlanDebug';
 import { titleMatchesCatalogEntry } from './alternateTitles';
 import {

@@ -239,7 +239,7 @@ export default function GuestPropertyAssistant({
 
   const welcomeText = useMemo(
     () =>
-      `${t('welcomeTo')} ${propertyName} — ${propertyTypeName}! ${t('assistantWelcomeBody')}`,
+      `${t('welcomeTo')} ${propertyName}, ${propertyTypeName}! ${t('assistantWelcomeBody')}`,
     [propertyName, propertyTypeName, t]
   );
 
@@ -545,7 +545,7 @@ export default function GuestPropertyAssistant({
               24/7 Assistant
             </p>
             <h2 className="font-luxury text-lg sm:text-xl leading-tight text-[#051F26] font-medium mt-0.5 truncate">
-              AI Vacation Assistant
+              AI Assistant
             </h2>
           </div>
 

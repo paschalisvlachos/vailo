@@ -172,7 +172,6 @@ export default function GuestPortalHome(props: Props) {
     featuredPreviews,
     onLiveLikeLocal,
     onAssistant,
-    showExcursions,
     onBookArrange,
     bookArrangeListings = [],
     bookArrangeCategoryIds,
@@ -250,6 +249,11 @@ export default function GuestPortalHome(props: Props) {
     bookArrangeCategories.length > 0 || bookArrangeCategoriesLoading;
 
   const showLanguage = localeOptions.length > 1;
+  const checkInCardSubtitle = checkInComplete
+    ? checkInStayLabel || t('checkInPromoDoneTitle')
+    : checkInContinue
+      ? t('checkInPromoContinue')
+      : t('checkInHomeSub');
 
   return (
     <>
@@ -336,131 +340,40 @@ export default function GuestPortalHome(props: Props) {
                 </p>
               )}
             </div>
-
-            {showCheckInPromo && !checkInComplete && (
-              <button
-                type="button"
-                onClick={onOpenCheckIn}
-                className="relative isolate overflow-hidden mx-[clamp(6px,4.5vw,26px)] min-h-[118px] text-left rounded-[1.25rem] border border-[#C5A059]/45 bg-[#004845] px-3.5 py-3.5 mb-3 shadow-[0_14px_28px_-12px_rgba(4,28,30,0.58)]"
-              >
-                {heroPhoto && (
-                  <img
-                    src={heroPhoto}
-                    alt=""
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.16] mix-blend-luminosity"
-                  />
-                )}
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(105deg,rgba(0,72,69,0.98)_0%,rgba(0,72,69,0.9)_52%,rgba(0,54,53,0.82)_100%)]"
-                />
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute -right-10 -top-16 -z-10 h-40 w-40 rounded-full border border-[#D4B57A]/10"
-                />
-                <div className="relative z-10 flex items-center gap-2.5">
-                  <div className="h-10 w-10 rounded-full bg-[#C5A059] flex items-center justify-center shrink-0 text-white">
-                    <Trophy size={20} />
-                  </div>
-                  <span className="w-px shrink-0 self-stretch bg-[#D4B57A]/35" aria-hidden />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#D4B57A] whitespace-nowrap">
-                      Before you arrive
-                    </p>
-                    <span className="mt-1.5 flex w-full items-center justify-center rounded-xl bg-[#E7C46F] px-3 py-2.5 text-[#0A2F32] text-[13px] sm:text-[14px] font-medium leading-none">
-                      {checkInContinue ? t('checkInPromoContinue') : 'Complete online check-in'}
-                      <ChevronRight size={14} className="inline ml-0.5 shrink-0" />
-                    </span>
-                    <p className="text-white/75 text-[12px] sm:text-[12.5px] mt-1.5 leading-snug">
-                      Complete your check-in to unlock your stay experience.
-                    </p>
-                  </div>
-                </div>
-                <div className="relative z-10 mt-2.5 border-t border-white/10 pt-2">
-                  <span className="inline-flex items-center gap-2 text-[11px] text-white/50 font-medium tracking-wide">
-                    <Shield size={12} className="text-[#7FC3BD]" />
-                    Secure <span className="text-[#D4B57A]/65">·</span> Private{' '}
-                    <span className="text-[#D4B57A]/65">·</span> Takes 2 min
-                  </span>
-                </div>
-              </button>
-            )}
-
-            {checkInComplete && (
-              <button
-                type="button"
-                onClick={onLiveLikeLocal}
-                className="relative isolate overflow-hidden mx-[clamp(6px,4.5vw,26px)] min-h-[148px] text-left rounded-[1.25rem] border border-white/60 mb-3 shadow-[0_14px_28px_-12px_rgba(4,28,30,0.58)]"
-              >
-                {liveLikeLocalHeroUrl || heroPhoto ? (
-                  <img
-                    src={liveLikeLocalHeroUrl || heroPhoto}
-                    alt=""
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center"
-                  />
-                ) : (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 -z-20 bg-gradient-to-br from-[#0A3D3A] to-[#041C1E]"
-                  />
-                )}
-                {/* Blue transparent mask — keeps the teal character over the photo */}
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 -z-10 bg-[#004845]/78"
-                />
-                <span
-                  aria-hidden
-                  className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(180deg,rgba(4,28,30,0.88)_0%,rgba(0,72,69,0.55)_42%,rgba(0,72,69,0.4)_100%)]"
-                />
-                <span className="absolute top-3.5 left-3.5 right-14 z-10 drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-                  <span className="block font-luxury text-white text-[clamp(1.62rem,6.24vw,2.04rem)] leading-[1.05] tracking-[-0.02em] font-medium [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]">
-                    {t('liveLikeLocalHero')}
-                  </span>
-                  <span className="mt-1.5 block font-sans text-[clamp(1.14rem,4.2vw,1.35rem)] font-semibold leading-snug tracking-[-0.01em] text-[#E8D5A8] [text-shadow:0_1px_4px_rgba(0,0,0,0.5)]">
-                    {t('liveLikeLocalHeroMid')}
-                  </span>
-                  <span className="mt-1 block max-w-[22rem] text-white/88 text-[clamp(14.4px,3.12vw,16.8px)] leading-snug [text-shadow:0_1px_3px_rgba(0,0,0,0.5)]">
-                    {t('liveLikeLocalHeroSub')}
-                  </span>
-                </span>
-                <span className="absolute bottom-3.5 right-3.5 z-10 h-8 w-8 rounded-full border border-[#D9B459] bg-[#073D3B]/45 text-[#E5BD62] flex items-center justify-center backdrop-blur-sm">
-                  <ChevronRight size={16} />
-                </span>
-              </button>
-            )}
           </div>
         </div>
       </section>
 
       <div className={`mx-auto relative z-20 flex flex-col gap-3 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] ${column} ${contentPadding}`}>
-        <div className={`grid gap-3 ${showExcursions ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          {checkInComplete ? (
-            <DestinationCard
-              title={t('assistantProperty')}
-              subtitle={t('assistantPropertySub')}
-              photoUrl="/portal-ai-chatbot-hero.png"
-              onClick={onAssistant}
-            />
-          ) : (
-            <DestinationCard
-              title={t('liveLikeLocalHero')}
-              subtitle="Local tips"
-              detail="and hidden gems nearby."
-              photoUrl={liveLikeLocalHeroUrl}
-              onClick={onLiveLikeLocal}
+        <div className="grid grid-cols-2 gap-3 items-stretch">
+          {showCheckInPromo && (
+            <CheckInPromoCard
+              title={t('checkInHomeTitle')}
+              cta={checkInCardSubtitle}
+              unlock={checkInComplete ? t('checkInPromoDoneSub') : t('checkInHomeUnlock')}
+              trust={t('checkInHomeTrust')}
+              photoUrl={heroPhoto}
+              onClick={onOpenCheckIn}
             />
           )}
-          {showExcursions && (
-            <DestinationCard
-              title={t('bookArrangeHomeTitle')}
-              subtitle={t('bookArrangeHomeSub')}
-              photoUrl="/portal-book-arrange-hero.png"
-              onClick={() => onBookArrange()}
-            />
-          )}
+          <DestinationCard
+            title={t('liveLikeLocalHero')}
+            subtitle={t('liveLikeLocalHomeSub')}
+            photoUrl={liveLikeLocalHeroUrl || heroPhoto}
+            onClick={onLiveLikeLocal}
+          />
+          <DestinationCard
+            title={t('bookArrangeHomeTitle')}
+            subtitle={t('bookArrangeHomeSub')}
+            photoUrl="/portal-book-arrange-hero.png"
+            onClick={() => onBookArrange()}
+          />
+          <DestinationCard
+            title={t('assistantProperty')}
+            subtitle={t('assistantPropertySub')}
+            photoUrl="/portal-ai-chatbot-hero.png"
+            onClick={onAssistant}
+          />
         </div>
 
         {showCheckInPromo && checkInComplete && (
@@ -714,6 +627,68 @@ function GoogleMark() {
   );
 }
 
+function CheckInPromoCard({
+  title,
+  cta,
+  unlock,
+  trust,
+  photoUrl,
+  onClick,
+}: {
+  title: string;
+  cta: string;
+  unlock: string;
+  trust: string;
+  photoUrl?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative isolate h-full min-h-[168px] overflow-hidden rounded-[0.7rem] border border-[#C5A059]/45 bg-[#004845] px-2.5 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
+    >
+      {photoUrl ? (
+        <img
+          src={photoUrl}
+          alt=""
+          aria-hidden
+          className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.16] mix-blend-luminosity"
+        />
+      ) : null}
+      <span
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(105deg,rgba(0,72,69,0.98)_0%,rgba(0,72,69,0.9)_52%,rgba(0,54,53,0.82)_100%)]"
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute -right-8 -top-12 -z-10 h-28 w-28 rounded-full border border-[#D4B57A]/10"
+      />
+      <span className="relative z-10 flex h-full flex-col">
+        <span className="flex items-center gap-2">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#C5A059] text-white">
+            <Trophy size={15} />
+          </span>
+          <span className="min-w-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#D4B57A] leading-tight">
+            {title}
+          </span>
+        </span>
+        <span className="mt-3 flex w-full items-center justify-center rounded-lg bg-[#E7C46F] px-1.5 py-2.5 text-center text-[11px] font-medium leading-tight text-[#0A2F32]">
+          <span>{cta}</span>
+          <ChevronRight size={12} className="ml-0.5 shrink-0" />
+        </span>
+        <span className="mt-2.5 text-[11px] leading-snug text-white/75">{unlock}</span>
+        <span className="mt-auto border-t border-white/10 pt-1.5">
+          <span className="inline-flex items-start gap-1 text-[10px] font-medium leading-snug tracking-wide text-white/50">
+            <Shield size={11} className="mt-px shrink-0 text-[#7FC3BD]" />
+            <span>{trust}</span>
+          </span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function DestinationCard({
   title,
   subtitle,
@@ -733,7 +708,7 @@ function DestinationCard({
     <button
       type="button"
       onClick={onClick}
-      className="relative aspect-[1.31/1] rounded-[0.7rem] overflow-hidden border border-white/60 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
+      className="relative h-full min-h-[168px] aspect-[1.31/1] rounded-[0.7rem] overflow-hidden border border-white/60 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
     >
       {photoUrl ? (
         <img src={photoUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
@@ -759,7 +734,7 @@ function DestinationCard({
         <span className="block font-luxury text-white text-[clamp(18px,4.08vw,20.4px)] leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
           {title}
         </span>
-        <span className="block text-white/92 text-[clamp(13.2px,2.64vw,15px)] mt-0.5 leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
+        <span className="mt-0.5 line-clamp-2 text-white/92 text-[clamp(13.2px,2.64vw,15px)] leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
           {subtitle}
         </span>
         {detail ? (

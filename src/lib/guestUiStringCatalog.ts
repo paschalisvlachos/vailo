@@ -38,7 +38,12 @@ function inferGroup(key: string): GuestUiStringGroup {
     key === 'liveLikeLocalHero' ||
     key === 'liveLikeLocalHeroMid' ||
     key === 'liveLikeLocalHeroSub' ||
+    key === 'liveLikeLocalHomeSub' ||
     key === 'liveLikeLocalSub' ||
+    key === 'checkInHomeTitle' ||
+    key === 'checkInHomeSub' ||
+    key === 'checkInHomeUnlock' ||
+    key === 'checkInHomeTrust' ||
     key === 'assistantProperty' ||
     key === 'assistantPropertySub' ||
     key === 'bookArrangeHomeTitle' ||

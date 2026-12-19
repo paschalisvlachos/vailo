@@ -69,6 +69,17 @@ export type GuestLocaleUiKey =
   | 'assistantSuggestedAc'
   | 'assistantSuggestedParking'
   | 'assistantSuggestedWasher'
+  | 'assistantSuggestedRestaurant'
+  | 'assistantSuggestedExcursion'
+  | 'assistantSuggestedToday'
+  | 'askVailoWelcomeBody'
+  | 'askVailoPlaceholder'
+  | 'askVailoOpenBook'
+  | 'askVailoOpenLocal'
+  | 'askVailoAskCategory'
+  | 'askVailoAskDistance'
+  | 'askVailoLocalIntro'
+  | 'askVailoLocalEmpty'
   | 'aiExpertBack'
   | 'aiExpertTitle'
   | 'reportIssueTitle'
@@ -139,7 +150,7 @@ const UI_EN: Record<GuestLocaleUiKey, string> = {
     'This assistant answers questions about your stay using the property house guide. Conversations may be logged to improve service. Do not share sensitive personal data.',
   assistantConsentAgree: 'I understand — continue',
   assistantWelcomeBody:
-    "Hello! I'm glad you're here — ask me anything about your stay: Wi-Fi, check-out, appliances (I can help with specific models when your host has listed them), parking, or house rules. For restaurants and day plans, try Live like a local on the home screen.",
+    "Hello! I'm glad you're here. Ask me anything about your stay: Wi-Fi, check-out, appliances, parking, or house rules.",
   assistantPlaceholder: 'Ask about Wi-Fi, check-out, appliances…',
   assistantSend: 'Send',
   assistantReportIssue: 'Report issue',
@@ -152,6 +163,20 @@ const UI_EN: Record<GuestLocaleUiKey, string> = {
   assistantSuggestedAc: 'How do I use the air conditioning?',
   assistantSuggestedParking: 'Where can I park?',
   assistantSuggestedWasher: 'How does the washing machine work?',
+  assistantSuggestedRestaurant: 'Where should we eat nearby?',
+  assistantSuggestedExcursion: 'What excursions can we book?',
+  assistantSuggestedToday: 'What should we do today?',
+  askVailoWelcomeBody:
+    "Hello! I'm Ask Vailo — ask me about the house, local places, excursions, or anything else about your stay. If something is not in our records, I will still help with general guidance.",
+  askVailoPlaceholder: 'Ask about the stay, local places, experiences, or anything else…',
+  askVailoOpenBook: 'Open Experiences',
+  askVailoOpenLocal: 'Open Live like a local',
+  askVailoAskCategory: 'What are you in the mood for? Pick a category so I can personalise the picks.',
+  askVailoAskDistance: 'How far would you like to go?',
+  askVailoLocalIntro:
+    'Here are {category} picks within {km} km of the villa. You can explore more in Live like a local.',
+  askVailoLocalEmpty:
+    'I do not have listed {category} picks within {km} km yet. I can still suggest a few options.',
   aiExpertBack: 'Back to stay',
   aiExpertTitle: 'Live like a local',
   reportIssueTitle: 'Report an issue',
@@ -181,6 +206,12 @@ const UI_EL: Partial<Record<GuestLocaleUiKey, string>> = {
   filterAll: 'Όλα',
   filterHostsPicks: 'Επιλογές οικοδεσπότη',
   localGems: 'Τοπικά σημεία',
+  askVailoAskCategory: 'Τι σας ενδιαφέρει; Διαλέξτε κατηγορία για να προσαρμόσω τις προτάσεις.',
+  askVailoAskDistance: 'Πόσο μακριά θέλετε να πάτε;',
+  askVailoLocalIntro:
+    'Αυτές είναι προτάσεις {category} σε απόσταση έως {km} χλμ. από το κατάλυμα. Μπορείτε να δείτε περισσότερα στο Ζήστε σαν ντόπιος.',
+  askVailoLocalEmpty:
+    'Δεν έχω καταχωρημένες προτάσεις {category} σε απόσταση έως {km} χλμ. ακόμα. Μπορώ ακόμα να προτείνω μερικές επιλογές.',
   aiExpertBack: 'Πίσω στη διαμονή',
   aiExpertTitle: 'Ζήστε σαν ντόπιος',
   ...AI_EXPERT_UI_EL,

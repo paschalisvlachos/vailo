@@ -3,10 +3,10 @@ import {
   ChevronRight,
   Compass,
   MapPin,
+  Shield,
   ShoppingBag,
   Sparkles,
   Star,
-  Shield,
   Trophy,
   Wifi,
 } from 'lucide-react';
@@ -109,58 +109,59 @@ export default function AddPropertyGuestPortalPreview({
                   )}
                 </div>
 
-                <div className="relative isolate overflow-hidden mx-0.5 min-h-[78px] text-left rounded-[0.85rem] border border-[#C5A059]/45 bg-[#004845] px-2 py-2 mb-2 shadow-[0_14px_28px_-12px_rgba(4,28,30,0.58)]">
-                  {heroPhoto ? (
-                    <img
-                      src={heroPhoto}
-                      alt=""
-                      aria-hidden
-                      className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.16] mix-blend-luminosity"
-                    />
-                  ) : null}
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(105deg,rgba(0,72,69,0.98)_0%,rgba(0,72,69,0.9)_52%,rgba(0,54,53,0.82)_100%)]"
-                  />
-                  <div className="relative z-10 flex items-center gap-1.5">
-                    <div className="h-7 w-7 rounded-full bg-[#C5A059] flex items-center justify-center shrink-0 text-white">
-                      <Trophy size={12} />
-                    </div>
-                    <span className="w-px shrink-0 self-stretch bg-[#D4B57A]/35" aria-hidden />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[8px] font-semibold uppercase tracking-[0.16em] text-[#D4B57A]">
-                        Before you arrive
-                      </p>
-                      <span className="mt-1 flex w-full items-center justify-center rounded-md bg-[#E7C46F] px-1.5 py-1 text-[#0A2F32] text-[10px] font-medium leading-none">
-                        Complete online check-in
-                        <ChevronRight size={10} className="inline ml-0.5 shrink-0" />
-                      </span>
-                      <p className="text-white/75 text-[9px] mt-1 leading-snug line-clamp-2">
-                        Complete your check-in to unlock your stay experience.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="relative z-10 mt-1.5 border-t border-white/10 pt-1">
-                    <span className="inline-flex items-center gap-1 text-[8px] text-white/50 font-medium tracking-wide">
-                      <Shield size={8} className="text-[#7FC3BD]" />
-                      Secure <span className="text-[#D4B57A]/65">·</span> Private{' '}
-                      <span className="text-[#D4B57A]/65">·</span> 2 min
-                    </span>
-                  </div>
-                </div>
               </div>
 
               <div className="relative z-20 px-2.5 flex flex-col gap-2 pb-14">
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5 items-stretch">
+                  <div className="relative isolate min-h-[78px] overflow-hidden rounded-[0.45rem] border border-[#C5A059]/45 bg-[#004845] px-1.5 py-1.5 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]">
+                    {heroPhoto ? (
+                      <img
+                        src={heroPhoto}
+                        alt=""
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.16] mix-blend-luminosity"
+                      />
+                    ) : null}
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(105deg,rgba(0,72,69,0.98)_0%,rgba(0,72,69,0.9)_52%,rgba(0,54,53,0.82)_100%)]"
+                    />
+                    <div className="relative z-10 flex h-full flex-col">
+                      <div className="flex items-center gap-1">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C5A059] text-white">
+                          <Trophy size={10} />
+                        </span>
+                        <p className="text-[7px] font-semibold uppercase tracking-[0.12em] text-[#D4B57A] leading-tight">
+                          Before you arrive
+                        </p>
+                      </div>
+                      <span className="mt-1.5 flex w-full items-center justify-center rounded-md bg-[#E7C46F] px-1 py-1 text-[7px] font-medium leading-none text-[#0A2F32]">
+                        Complete online check-in
+                        <ChevronRight size={8} className="ml-0.5 shrink-0" />
+                      </span>
+                      <p className="mt-1.5 line-clamp-2 text-[7px] leading-snug text-white/75">
+                        Complete your check-in to unlock your stay experience.
+                      </p>
+                      <span className="mt-auto inline-flex items-center gap-0.5 border-t border-white/10 pt-1 text-[6.5px] font-medium text-white/50">
+                        <Shield size={7} className="text-[#7FC3BD]" />
+                        Secure · Private · 2 min
+                      </span>
+                    </div>
+                  </div>
                   <DestinationCard
                     title="Live like a local"
                     subtitle="Local tips"
                     photoUrl={heroPhoto || undefined}
                   />
                   <DestinationCard
-                    title="Book & Arrange"
-                    subtitle="Experiences"
+                    title="Experiences"
+                    subtitle="Boat tours and more"
                     photoUrl="/portal-book-arrange-hero.png"
+                  />
+                  <DestinationCard
+                    title="AI Assistant"
+                    subtitle="Ask anything"
+                    photoUrl="/portal-ai-chatbot-hero.png"
                   />
                 </div>
 

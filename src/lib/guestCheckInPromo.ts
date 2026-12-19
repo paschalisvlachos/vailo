@@ -10,11 +10,11 @@ export type GuestCheckInPromoState = {
   checkInComplete: boolean;
   checkInContinue: boolean;
   canRestartCheckInDates: boolean;
-  /** Incomplete: check-in CTA in hero. Complete: Live like a local in hero. */
+  /** Legacy layout slot; home now always shows the four destination boxes. */
   heroSlot: GuestCheckInHeroSlot;
-  /** Incomplete: LLL in grid. Complete: AI Assistant takes that grid slot. */
+  /** Legacy layout slot; home now always shows the four destination boxes. */
   secondarySlot: GuestCheckInSecondarySlot;
-  /** Completed check-in strip under Live like a local / Book & Arrange. */
+  /** Completed check-in strip under the home destination boxes. */
   showCompletedCheckInStrip: boolean;
 };
 

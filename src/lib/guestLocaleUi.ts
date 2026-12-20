@@ -78,8 +78,19 @@ export type GuestLocaleUiKey =
   | 'askVailoOpenLocal'
   | 'askVailoAskCategory'
   | 'askVailoAskDistance'
+  | 'askVailoAskLocation'
+  | 'askVailoEnableLocation'
+  | 'askVailoUseVillaLocation'
+  | 'askVailoLocationDenied'
   | 'askVailoLocalIntro'
+  | 'askVailoLocalIntroNearYou'
+  | 'askVailoLocalIntroNearPlace'
+  | 'askVailoLocalClosestNearYou'
+  | 'askVailoLocalClosestNearPlace'
+  | 'askVailoPlaceNotFound'
+  | 'askVailoLocationFarFromStay'
   | 'askVailoLocalEmpty'
+  | 'askVailoExcursionIntro'
   | 'aiExpertBack'
   | 'aiExpertTitle'
   | 'reportIssueTitle'
@@ -173,10 +184,30 @@ const UI_EN: Record<GuestLocaleUiKey, string> = {
   askVailoOpenLocal: 'Open Live like a local',
   askVailoAskCategory: 'What are you in the mood for? Pick a category so I can personalise the picks.',
   askVailoAskDistance: 'How far would you like to go?',
+  askVailoAskLocation:
+    'To show places near you, please enable your browser location.',
+  askVailoEnableLocation: 'Enable location',
+  askVailoUseVillaLocation: 'Use villa location',
+  askVailoLocationDenied:
+    'Location is off, so I will use the villa as the starting point.',
   askVailoLocalIntro:
     'Here are {category} picks within {km} km of the villa. You can explore more in Live like a local.',
+  askVailoLocalIntroNearYou:
+    'Here are {category} picks within {km} km of you. You can explore more in Live like a local.',
+  askVailoLocalIntroNearPlace:
+    'Here are {category} picks within {km} km of {place}. You can explore more in Live like a local.',
+  askVailoLocalClosestNearYou:
+    'I do not have listed {category} picks within {km} km of your current location. These are the closest listed picks from you.',
+  askVailoLocalClosestNearPlace:
+    'I do not have listed {category} picks within {km} km of {place}. These are the closest listed picks from there.',
+  askVailoPlaceNotFound:
+    'I could not find {place}. Try another spelling, or ask about places near the villa.',
+  askVailoLocationFarFromStay:
+    'Your browser location looks far from this stay, so these distances are from that location. If this is wrong, search again and choose Use villa location.',
   askVailoLocalEmpty:
     'I do not have listed {category} picks within {km} km yet. I can still suggest a few options.',
+  askVailoExcursionIntro:
+    'Here are experiences you can book. Open Book & Arrange for details.',
   aiExpertBack: 'Back to stay',
   aiExpertTitle: 'Live like a local',
   reportIssueTitle: 'Report an issue',
@@ -208,10 +239,30 @@ const UI_EL: Partial<Record<GuestLocaleUiKey, string>> = {
   localGems: 'Τοπικά σημεία',
   askVailoAskCategory: 'Τι σας ενδιαφέρει; Διαλέξτε κατηγορία για να προσαρμόσω τις προτάσεις.',
   askVailoAskDistance: 'Πόσο μακριά θέλετε να πάτε;',
+  askVailoAskLocation:
+    'Για να σας δείξω μέρη κοντά σας, ενεργοποιήστε την τοποθεσία του προγράμματος περιήγησης.',
+  askVailoEnableLocation: 'Ενεργοποίηση τοποθεσίας',
+  askVailoUseVillaLocation: 'Χρήση τοποθεσίας καταλύματος',
+  askVailoLocationDenied:
+    'Η τοποθεσία είναι απενεργοποιημένη, οπότε θα χρησιμοποιήσω το κατάλυμα ως σημείο εκκίνησης.',
   askVailoLocalIntro:
     'Αυτές είναι προτάσεις {category} σε απόσταση έως {km} χλμ. από το κατάλυμα. Μπορείτε να δείτε περισσότερα στο Ζήστε σαν ντόπιος.',
+  askVailoLocalIntroNearYou:
+    'Αυτές είναι προτάσεις {category} σε απόσταση έως {km} χλμ. από εσάς. Μπορείτε να δείτε περισσότερα στο Ζήστε σαν ντόπιος.',
+  askVailoLocalIntroNearPlace:
+    'Αυτές είναι προτάσεις {category} σε απόσταση έως {km} χλμ. από {place}. Μπορείτε να δείτε περισσότερα στο Ζήστε σαν ντόπιος.',
+  askVailoLocalClosestNearYou:
+    'Δεν έχω καταχωρημένες προτάσεις {category} σε απόσταση έως {km} χλμ. από την τοποθεσία σας. Αυτές είναι οι πλησιέστερες καταχωρημένες επιλογές από εσάς.',
+  askVailoLocalClosestNearPlace:
+    'Δεν έχω καταχωρημένες προτάσεις {category} σε απόσταση έως {km} χλμ. από {place}. Αυτές είναι οι πλησιέστερες καταχωρημένες επιλογές από εκεί.',
+  askVailoPlaceNotFound:
+    'Δεν βρήκα το {place}. Δοκιμάστε άλλη ορθογραφία ή ρωτήστε για μέρη κοντά στο κατάλυμα.',
+  askVailoLocationFarFromStay:
+    'Η τοποθεσία του προγράμματος περιήγησης φαίνεται μακριά από αυτό το κατάλυμα, οπότε οι αποστάσεις είναι από εκείνο το σημείο. Αν αυτό είναι λάθος, αναζητήστε ξανά και επιλέξτε Χρήση τοποθεσίας καταλύματος.',
   askVailoLocalEmpty:
     'Δεν έχω καταχωρημένες προτάσεις {category} σε απόσταση έως {km} χλμ. ακόμα. Μπορώ ακόμα να προτείνω μερικές επιλογές.',
+  askVailoExcursionIntro:
+    'Αυτές είναι εμπειρίες που μπορείτε να κλείσετε. Ανοίξτε το Book & Arrange για λεπτομέρειες.',
   aiExpertBack: 'Πίσω στη διαμονή',
   aiExpertTitle: 'Ζήστε σαν ντόπιος',
   ...AI_EXPERT_UI_EL,

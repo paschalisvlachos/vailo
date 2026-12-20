@@ -26,17 +26,17 @@ export type ResolveConciergeLocationResult =
   | { status: 'not_found'; message: string };
 
 const NEAR_PROPERTY_RE =
-  /\b(?:near|around|close to|by)\s+(?:my\s+)?(?:property|villa|apartment|accommodation|stay|house|home|where i(?:'m| am) staying)\b|\bnear(?:by)?\s+(?:here|the property)\b|\baround\s+here\b|\b(?:κοντά|δίπλα)\s+(?:στο|στη|στον|στην)\s+(?:κατάλυμα|βίλα|σπίτι|διαμονή)\b/i;
+  /(?:^|[^\p{L}\p{N}_])(?:near|around|close to|by)\s+(?:(?:my|our|the|your)\s+)?(?:property|villa|apartment|accommodation|stay|house|home|where i(?:'m| am) staying)(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:nearby|near me|near here|near the property|around here)(?=$|[^\p{L}\p{N}_])|(?:^|[^\p{L}\p{N}_])(?:κοντά|δίπλα)\s+(?:στο|στη|στον|στην)\s+(?:κατάλυμα|βίλα|σπίτι|διαμονή)(?=$|[^\p{L}\p{N}_])/iu;
 
 /** Location prepositions — deliberately excludes "to" (matches "to eat", "place to", etc.). */
 const LOCATION_PREP_RE =
-  /\b(?:in|at|near|around|by)\s+(?:the\s+)?([a-zA-Z\u0370-\u03ff][\w\s',.-]{2,80})/gi;
+  /(?:^|[^\p{L}\p{N}_])(?:in|at|near|around|by)\s+(?:(?:the|a|an)\s+)?([\p{L}][\p{L}\p{N}\s',.-]{2,80})|(?:^|[^\p{L}\p{N}_])(?:στην|στη|στον|στο|στης)\s+([\p{L}][\p{L}\p{N}\s',.-]{2,80})/giu;
 
 const NON_PLACE_TAIL =
   /\s+(?:for|with|that|please|where|who|when|today|tonight|tomorrow|this evening|this afternoon|now|open|cheap|budget|fancy|romantic|family|kids|vegetarian|vegan|gluten.?free).*$/i;
 
 const NON_PLACE_ONLY =
-  /^(?:dinner|lunch|breakfast|brunch|seafood|fish|pizza|sushi|food|today|tonight|tomorrow|here|there|something|anything|ideas?|evening|morning|afternoon)$/i;
+  /^(?:dinner|lunch|breakfast|brunch|seafood|fish|pizza|sushi|food|today|tonight|tomorrow|here|there|something|anything|ideas?|evening|morning|afternoon|sea|ocean|water|beach|villa|property|taverna|restaurant|cafe|café|bar|beach bar|walking distance|distance)$/iu;
 
 const PLACE_HINT_WORDS =
   /\b(old town|old port|harbour|harbor|port|town|village|beach|bay|square|market|center|centre|neighbourhood|neighborhood|district|quarter|waterfront|promenade|marina|chania|heraklion|rethymno|agios|plaka|santorini|mykonos|venetian)\b/i;
@@ -168,7 +168,7 @@ function cleanLocationSegment(raw: string): string {
   let seg = raw.replace(NON_PLACE_TAIL, '').trim();
   seg = seg.replace(/[,.!?]+$/, '').trim();
   seg = stripLeadingIntentWords(seg);
-  seg = seg.replace(/^the\s+/i, '').trim();
+  seg = seg.replace(/^(?:the|a|an)\s+/i, '').trim();
   return seg;
 }
 
@@ -184,10 +184,10 @@ function scorePlaceSegment(segment: string, index: number, total: number): numbe
 
 function collectLocationSegments(text: string): string[] {
   const segments: string[] = [];
-  const re = new RegExp(LOCATION_PREP_RE.source, 'gi');
+  const re = new RegExp(LOCATION_PREP_RE.source, 'giu');
   let match: RegExpExecArray | null;
   while ((match = re.exec(text)) !== null) {
-    const cleaned = cleanLocationSegment(match[1]);
+    const cleaned = cleanLocationSegment(match[1] || match[2] || '');
     if (cleaned.length >= 3 && !NON_PLACE_ONLY.test(cleaned)) {
       segments.push(cleaned);
     }
@@ -460,29 +460,32 @@ export async function resolveConciergeLocation(params: {
       return mapped;
     }
 
-    if (mapped?.status === 'declined' && cityArea) {
-      const nearbyQueries = prioritizeChatGeocodeQueries(
-        buildGeocodeQueryVariants(`${locationSegment}, ${cityArea}`, cityArea, country),
-        locationSegment,
-        cityArea
-      );
-      const nearby = await resolveLocationQueries(
-        nearbyQueries,
-        userText,
-        geocodeContext,
-        locale,
-        validateDayTrip,
-        2
-      );
-      if (nearby?.status === 'choose' || nearby?.status === 'ready') {
-        if (nearby.status === 'choose') {
-          return {
-            ...nearby,
-            message: `${mapped.message}\n\n${tf('aiExpertDidYouMeanSuffix', {})}`,
-          };
+    if (mapped?.status === 'declined') {
+      if (cityArea) {
+        const nearbyQueries = prioritizeChatGeocodeQueries(
+          buildGeocodeQueryVariants(`${locationSegment}, ${cityArea}`, cityArea, country),
+          locationSegment,
+          cityArea
+        );
+        const nearby = await resolveLocationQueries(
+          nearbyQueries,
+          userText,
+          geocodeContext,
+          locale,
+          validateDayTrip,
+          2
+        );
+        if (nearby?.status === 'choose' || nearby?.status === 'ready') {
+          if (nearby.status === 'choose') {
+            return {
+              ...nearby,
+              message: `${mapped.message}\n\n${tf('aiExpertDidYouMeanSuffix', {})}`,
+            };
+          }
+          return nearby;
         }
-        return nearby;
       }
+      return mapped;
     }
 
     if (mapped) {

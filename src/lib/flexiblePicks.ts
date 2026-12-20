@@ -1116,16 +1116,6 @@ function wizardGemsSearchRadiiKm(baseKm: number): number[] {
   return radii.sort((a, b) => a - b);
 }
 
-function mapGemToRow(
-  item: Record<string, unknown>,
-  category: string,
-  startCoords: { lat: number; lng: number },
-  maxKm: number,
-  recentlyShown: Set<string>
-): DbPickRow | null {
-  return mapDbItem(item, category, startCoords, maxKm, recentlyShown);
-}
-
 function selectWizardGemsForCategory(
   rows: DbPickRow[],
   maxKm: number,
@@ -1152,7 +1142,9 @@ function selectWizardGemsForCategory(
 }
 
 /**
- * Build an instant wizard plan from property + area local gems only (no AI cards).
+ * Build an instant wizard browse plan from the curated guest catalog
+ * (local gems, features, and verified discovered places). Empty categories
+ * are kept so every selected interest still appears in the results.
  * Random {@link WIZARD_GEMS_PICKS_PER_CATEGORY} per category, sorted by distance;
  * expands search radius when the pool is thin.
  */
@@ -1161,10 +1153,13 @@ export function buildWizardGemsOnlyPlan(params: {
   maxKm: number;
   startCoords: { lat: number; lng: number } | null;
   gems: Record<string, unknown>[];
+  features?: Record<string, unknown>[];
+  discoveredPlaces?: GuestDiscoveredPlaceRow[];
   recentlyShown: Set<string>;
   catalogDocs: Record<string, unknown>[];
   primaryLocale: string;
   guestLocale?: string;
+  knowledgeByPrimary?: Record<string, string>;
   resolveCategoryLabel?: (primary: string) => string;
 }): { type: 'picks'; categories: Array<{ categoryName: string; items: FlexiblePickItem[] }> } {
   const {
@@ -1172,10 +1167,13 @@ export function buildWizardGemsOnlyPlan(params: {
     maxKm,
     startCoords,
     gems,
+    features = [],
+    discoveredPlaces = [],
     recentlyShown,
     catalogDocs,
     primaryLocale,
     guestLocale,
+    knowledgeByPrimary = {},
     resolveCategoryLabel,
   } = params;
 
@@ -1189,24 +1187,28 @@ export function buildWizardGemsOnlyPlan(params: {
     };
   }
 
+  const dbContext = buildFlexiblePicksDbContext(
+    categories.filter((cat) => !isHikingTrailsCategory(cat)),
+    maxKm,
+    startCoords,
+    null,
+    gems,
+    features,
+    discoveredPlaces,
+    recentlyShown,
+    catalogDocs,
+    primaryLocale,
+    guestLocale,
+    knowledgeByPrimary
+  );
+
   const categoriesOut = categories.map((cat) => {
     if (isHikingTrailsCategory(cat)) {
       return { categoryName: resolveCategoryLabel?.(cat) || cat, items: [] as FlexiblePickItem[] };
     }
-    const rows: DbPickRow[] = [];
-    for (const gem of gems || []) {
-      const belongs =
-        catalogDocs.length > 0
-          ? gemBelongsToCategory(gem, cat, catalogDocs, primaryLocale, guestLocale)
-          : gemCategoryPrimaries(gem, [], primaryLocale, guestLocale).some(
-              (p) => p.trim().toLowerCase() === cat.trim().toLowerCase()
-            );
-      if (!belongs) continue;
-      const row = mapGemToRow(gem, cat, startCoords, maxKm, recentlyShown);
-      if (row) rows.push(row);
-    }
 
-    const unique = dedupeDbRows(rows);
+    const pool = dbContext[cat] || { withinRadius: [], beyondRadius: [] };
+    const unique = dedupeDbRows([...pool.withinRadius, ...pool.beyondRadius]);
     const items = selectWizardGemsForCategory(unique, maxKm);
 
     return {
@@ -1216,4 +1218,99 @@ export function buildWizardGemsOnlyPlan(params: {
   });
 
   return { type: 'picks', categories: categoriesOut };
+}
+
+export type WizardTimelineStop = {
+  time: string;
+  title: string;
+  description: string;
+  transportToNext: string;
+  source: string;
+  googlePlaceId: string;
+  photoUrl: string;
+  googleMapsUrl: string;
+  latitude?: number;
+  longitude?: number;
+  distanceKm?: number | null;
+  categoryName?: string;
+};
+
+/** Activity stops that fit a guest's chosen outing length. */
+export function timelineStopCapForDuration(hours: number): number {
+  const h = Number.isFinite(hours) && hours > 0 ? hours : 6;
+  return Math.min(6, Math.max(3, Math.round(h)));
+}
+
+function timelineStopFromPick(
+  item: FlexiblePickItem,
+  categoryName: string
+): WizardTimelineStop {
+  const stop: WizardTimelineStop = {
+    time: '',
+    title: String(item.title || '').trim(),
+    description: String(item.description || '').trim(),
+    transportToNext: '',
+    source: String(item.source || 'database'),
+    googlePlaceId: String(item.googlePlaceId || ''),
+    photoUrl: String(item.photoUrl || ''),
+    googleMapsUrl: String(item.googleMapsUrl || ''),
+    distanceKm: item.distanceKm ?? null,
+    categoryName,
+  };
+  if (typeof item.latitude === 'number') stop.latitude = item.latitude;
+  if (typeof item.longitude === 'number') stop.longitude = item.longitude;
+  return stop;
+}
+
+/**
+ * Instant wizard timeline from the same curated catalog as browse picks.
+ * Interleaves one stop per selected category so a mixed day stays varied.
+ */
+export function buildWizardTimelinePlan(params: {
+  categories: string[];
+  maxKm: number;
+  startCoords: { lat: number; lng: number } | null;
+  gems: Record<string, unknown>[];
+  features?: Record<string, unknown>[];
+  discoveredPlaces?: GuestDiscoveredPlaceRow[];
+  recentlyShown: Set<string>;
+  catalogDocs: Record<string, unknown>[];
+  primaryLocale: string;
+  guestLocale?: string;
+  knowledgeByPrimary?: Record<string, string>;
+  resolveCategoryLabel?: (primary: string) => string;
+  durationHours?: number;
+}): { type: 'timeline'; plan: WizardTimelineStop[] } {
+  const gemsPlan = buildWizardGemsOnlyPlan(params);
+  const queues = gemsPlan.categories
+    .map((cat) => ({
+      categoryName: cat.categoryName,
+      items: cat.items.filter((item) => String(item.title || '').trim()),
+    }))
+    .filter((cat) => cat.items.length > 0);
+
+  const cap = timelineStopCapForDuration(params.durationHours ?? 6);
+  const indexes = queues.map(() => 0);
+  const used = new Set<string>();
+  const plan: WizardTimelineStop[] = [];
+
+  while (plan.length < cap) {
+    let progressed = false;
+    for (let q = 0; q < queues.length; q += 1) {
+      if (plan.length >= cap) break;
+      while (indexes[q] < queues[q].items.length) {
+        const item = queues[q].items[indexes[q]];
+        indexes[q] += 1;
+        const key = normalizePlaceName(item.title);
+        if (!key || used.has(key)) continue;
+        used.add(key);
+        plan.push(timelineStopFromPick(item, queues[q].categoryName));
+        progressed = true;
+        break;
+      }
+    }
+    if (!progressed) break;
+  }
+
+  return { type: 'timeline', plan };
 }

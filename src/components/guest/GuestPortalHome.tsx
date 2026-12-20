@@ -360,7 +360,7 @@ export default function GuestPortalHome(props: Props) {
             title={t('liveLikeLocalHero')}
             subtitle={t('liveLikeLocalHomeSub')}
             photoUrl={liveLikeLocalHeroUrl || heroPhoto}
-            onClick={onLiveLikeLocal}
+            onClick={() => onLiveLikeLocal()}
           />
           <DestinationCard
             title={t('bookArrangeHomeTitle')}

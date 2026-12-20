@@ -11,7 +11,11 @@ import {
   X,
   Bot,
 } from 'lucide-react';
-import { openExternalUrl } from '../../lib/geocoding';
+import { openExternalUrl, resolveCustomLocation, type GeocodedPlace } from '../../lib/geocoding';
+import {
+  buildGeocodeQueryVariants,
+  extractLocationQuery,
+} from '../../lib/conciergeChatLocation';
 import { useGuestAnalytics } from '../../context/GuestAnalyticsContext';
 import { useGuestLocale } from '../../context/GuestLocaleContext';
 import { assistantReplyNeedsEscalation } from '../../lib/guestAssistantEscalation';
@@ -41,19 +45,78 @@ import { guestSubviewPositionClass } from '../../lib/guestPortalLayers';
 import { guestUiTFormat } from '../../lib/guestLocaleUi';
 import { buildWizardDistanceTiers } from '../../lib/categoryCoverageDistances';
 import {
+  askVailoDistanceKm,
   categoryLabelsForPrimaries,
+  collectAskVailoClosestPlaces,
+  collectAskVailoExcursions,
   collectAskVailoLocalPlaces,
   flattenAskVailoCategoryOptions,
+  inferAskVailoLocalCategories,
+  isAskVailoExcursionQuestion,
+  isAskVailoLocalQuestion,
+  isAskVailoNearbyLocationQuestion,
   nextAskVailoLocalStep,
+  type AskVailoExcursionCard,
   type AskVailoLocalPending,
   type AskVailoLocalPlace,
   type AskVailoLocalSession,
   type AskVailoLocalStep,
 } from '../../lib/guestAskVailoLocal';
+import {
+  listingKeysFromExcursionCards,
+  type AskVailoBookHandoff,
+  type AskVailoLocalHandoff,
+} from '../../lib/guestAskVailoHandoff';
 
 const CONSENT_KEY = 'vailo:ask-vailo-consent:v1';
 const MAX_USER_INPUT = 1000;
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
+const FAR_FROM_STAY_KM = 50;
+
+type GuestCoords = { lat: number; lng: number };
+type PlaceAnchor = { label: string; lat: number; lng: number };
+
+function shortPlaceLabel(label: string, fallback: string): string {
+  const clean = (label || fallback).split('·')[0].split(',')[0].replace(/\(town\)|\(village\)|\(city\)/gi, '').trim();
+  return clean || fallback;
+}
+
+function readBestGuestPosition(): Promise<GuestCoords | null> {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) {
+      resolve(null);
+      return;
+    }
+    let best: (GuestCoords & { accuracy: number }) | null = null;
+    let settled = false;
+    let watchId: number | null = null;
+    const finish = (coords: GuestCoords | null) => {
+      if (settled) return;
+      settled = true;
+      if (watchId != null) navigator.geolocation.clearWatch(watchId);
+      resolve(coords);
+    };
+    watchId = navigator.geolocation.watchPosition(
+      (position) => {
+        const next = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          accuracy: Number.isFinite(position.coords.accuracy) ? position.coords.accuracy : 10_000,
+        };
+        if (!best || next.accuracy < best.accuracy) best = next;
+        if (next.accuracy <= 100) finish({ lat: next.lat, lng: next.lng });
+      },
+      () => {
+        if (best) finish({ lat: best.lat, lng: best.lng });
+        else finish(null);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+    window.setTimeout(() => {
+      finish(best ? { lat: best.lat, lng: best.lng } : null);
+    }, 8000);
+  });
+}
 
 type EscalationState = {
   status: 'pending' | 'done' | 'error';
@@ -72,7 +135,11 @@ type ChatMessage = {
   showEscalation?: boolean;
   escalation?: EscalationState;
   places?: AskVailoLocalPlace[];
-  localAsk?: 'category' | 'distance';
+  excursions?: AskVailoExcursionCard[];
+  bookHandoff?: AskVailoBookHandoff;
+  localHandoff?: AskVailoLocalHandoff;
+  localAsk?: 'category' | 'distance' | 'location' | 'place';
+  placeChoices?: GeocodedPlace[];
 };
 
 type Props = {
@@ -85,8 +152,9 @@ type Props = {
   onOpenPrivacy: () => void;
   onOpenTerms: () => void;
   onOpenReport: () => void;
-  onOpenBookArrange?: () => void;
-  onOpenLiveLikeLocal?: () => void;
+  onOpenBookArrange?: (handoff?: AskVailoBookHandoff) => void;
+  onOpenLiveLikeLocal?: (handoff?: AskVailoLocalHandoff) => void;
+  mapAreaHint?: string;
   isMobileFramePreview?: boolean;
 };
 function EscalationHelp({
@@ -190,6 +258,7 @@ export default function GuestAskVailo({
   onOpenReport,
   onOpenBookArrange,
   onOpenLiveLikeLocal,
+  mapAreaHint = '',
   isMobileFramePreview = false,
 }: Props) {
   const { locale, setLocale, t, localeOptions, contentPrimaryLocale, contentReviewedLocales } =
@@ -239,6 +308,11 @@ export default function GuestAskVailo({
     distanceKm: null,
   });
   const [localPending, setLocalPending] = useState<AskVailoLocalPending | null>(null);
+  const [guestCoords, setGuestCoords] = useState<GuestCoords | null>(null);
+  const guestCoordsRef = useRef<GuestCoords | null>(null);
+  const [placeAnchor, setPlaceAnchor] = useState<PlaceAnchor | null>(null);
+  const placeAnchorRef = useRef<PlaceAnchor | null>(null);
+  const pendingPlaceQuestionRef = useRef<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const { track } = useGuestAnalytics();
@@ -259,7 +333,12 @@ export default function GuestAskVailo({
     const categories = localPending?.categories.length
       ? localPending.categories
       : localSession.categories;
-    return buildWizardDistanceTiers(categories, startCoords, {
+    const origin = placeAnchor
+      ? { lat: placeAnchor.lat, lng: placeAnchor.lng }
+      : localPending?.useGuestLocation && guestCoords
+        ? guestCoords
+        : startCoords;
+    return buildWizardDistanceTiers(categories, origin, {
       gems: mergedGems,
       features: mergedFeatures,
       discoveredPlaces: verifiedDiscoveredPlaces,
@@ -273,6 +352,8 @@ export default function GuestAskVailo({
     localPending,
     localSession.categories,
     startCoords,
+    guestCoords,
+    placeAnchor,
     mergedGems,
     mergedFeatures,
     verifiedDiscoveredPlaces,
@@ -285,6 +366,9 @@ export default function GuestAskVailo({
 
   const propertyName = property?.propertyName || 'your property';
   const propertyTypeName = propertyType?.propertyTypeName || 'your unit';
+  const latestLocalAskId = [...messages]
+    .reverse()
+    .find((msg) => msg.localAsk && msg.localAsk === localPending?.awaiting)?.id;
 
   const welcomeText = useMemo(
     () =>
@@ -480,7 +564,79 @@ export default function GuestAskVailo({
     startCoords,
   };
 
-  const applyLocalStep = (step: AskVailoLocalStep): 'handled' | 'llm-fallback' => {
+  const buildLocalHandoff = (
+    categories: string[],
+    distanceKm: number | null,
+    usingGuestLocation: boolean
+  ): AskVailoLocalHandoff | undefined => {
+    if (!categories.length) return undefined;
+    const namedPlace = placeAnchorRef.current;
+    const guestOrigin = guestCoordsRef.current || guestCoords;
+    if (namedPlace) {
+      return {
+        categories,
+        distanceKm,
+        locationLabel: namedPlace.label,
+        locationCoords: { lat: namedPlace.lat, lng: namedPlace.lng },
+        nearProperty: false,
+      };
+    }
+    if (usingGuestLocation && guestOrigin) {
+      return {
+        categories,
+        distanceKm,
+        locationLabel: 'Your location',
+        locationCoords: guestOrigin,
+        nearProperty: false,
+      };
+    }
+    return {
+      categories,
+      distanceKm,
+      locationCoords: startCoords,
+      nearProperty: true,
+    };
+  };
+
+  const buildBookHandoff = (
+    excursions: AskVailoExcursionCard[],
+    openListingKey?: string
+  ): AskVailoBookHandoff | undefined => {
+    const listingKeys = listingKeysFromExcursionCards(excursions);
+    if (!listingKeys.length) return undefined;
+    return openListingKey ? { listingKeys, openListingKey } : { listingKeys };
+  };
+
+  const handoffFromQuestion = (question: string) => {
+    const excursions = collectAskVailoExcursions(excursionListings, question);
+    const bookHandoff = isAskVailoExcursionQuestion(question)
+      ? buildBookHandoff(excursions)
+      : undefined;
+    const inferredCategories = inferAskVailoLocalCategories(
+      question,
+      categoryOptions,
+      parentCategories.map((cat) => cat.primary)
+    );
+    const categories = inferredCategories.length
+      ? inferredCategories
+      : localSession.categories;
+    const localHandoff =
+      categories.length && (isAskVailoLocalQuestion(question, categoryOptions) || localSession.categories.length)
+        ? buildLocalHandoff(
+            categories,
+            localSession.distanceKm,
+            Boolean(
+              localPending?.useGuestLocation || isAskVailoNearbyLocationQuestion(question)
+            )
+          )
+        : undefined;
+    return { bookHandoff, localHandoff };
+  };
+
+  const applyLocalStep = (
+    step: AskVailoLocalStep,
+    originOverride?: { lat: number; lng: number } | null
+  ): 'handled' | 'llm-fallback' => {
     if (step.type === 'not-local') return 'llm-fallback';
 
     if (step.type === 'ask-category') {
@@ -489,10 +645,28 @@ export default function GuestAskVailo({
         categories: step.categories,
         distanceKm: step.distanceKm,
         awaiting: 'category',
+        useGuestLocation: step.useGuestLocation,
+        locationResolved: Boolean(localPending?.locationResolved),
       });
       appendModelMessage({
         text: t('askVailoAskCategory'),
         localAsk: 'category',
+      });
+      return 'handled';
+    }
+
+    if (step.type === 'ask-location') {
+      setLocalPending({
+        originalQuestion: step.originalQuestion,
+        categories: step.categories,
+        distanceKm: step.distanceKm,
+        awaiting: 'location',
+        useGuestLocation: true,
+        locationResolved: false,
+      });
+      appendModelMessage({
+        text: t('askVailoAskLocation'),
+        localAsk: 'location',
       });
       return 'handled';
     }
@@ -503,6 +677,12 @@ export default function GuestAskVailo({
         categories: step.categories,
         distanceKm: null,
         awaiting: 'distance',
+        useGuestLocation: step.useGuestLocation,
+        locationResolved: Boolean(
+          localPending?.locationResolved ||
+            localPending?.awaiting === 'location' ||
+            guestCoords
+        ),
       });
       appendModelMessage({
         text: t('askVailoAskDistance'),
@@ -511,26 +691,188 @@ export default function GuestAskVailo({
       return 'handled';
     }
 
+    const namedPlace = placeAnchorRef.current;
+    const guestOrigin = originOverride || guestCoordsRef.current || guestCoords;
+    const usingNamedPlace = Boolean(namedPlace);
+    const usingGuestLocation = Boolean(!usingNamedPlace && step.useGuestLocation && guestOrigin);
+    const origin = usingNamedPlace
+      ? { lat: namedPlace!.lat, lng: namedPlace!.lng }
+      : usingGuestLocation
+        ? guestOrigin
+        : startCoords;
     const categoryLabel = categoryLabelsForPrimaries(step.categories, categoryOptions);
-    const places = collectAskVailoLocalPlaces(step.categories, step.distanceKm, localCatalog).map(
-      (place) => ({
+    const catalogForOrigin = {
+      ...localCatalog,
+      startCoords: origin,
+      requirePlaceCoords: usingGuestLocation || usingNamedPlace,
+    };
+    const labelPlaces = (places: AskVailoLocalPlace[]) =>
+      places.map((place) => ({
         ...place,
         category: categoryLabelsForPrimaries([place.category], categoryOptions) || place.category,
-      })
+      }));
+    let places = labelPlaces(
+      collectAskVailoLocalPlaces(step.categories, step.distanceKm, catalogForOrigin)
     );
+    let introKey:
+      | 'askVailoLocalIntro'
+      | 'askVailoLocalIntroNearYou'
+      | 'askVailoLocalIntroNearPlace'
+      | 'askVailoLocalClosestNearYou'
+      | 'askVailoLocalClosestNearPlace' = usingNamedPlace
+      ? 'askVailoLocalIntroNearPlace'
+      : usingGuestLocation
+        ? 'askVailoLocalIntroNearYou'
+        : 'askVailoLocalIntro';
+    if (!places.length && (usingGuestLocation || usingNamedPlace)) {
+      places = labelPlaces(collectAskVailoClosestPlaces(step.categories, catalogForOrigin));
+      introKey = usingNamedPlace ? 'askVailoLocalClosestNearPlace' : 'askVailoLocalClosestNearYou';
+    }
     setLocalSession({ categories: step.categories, distanceKm: step.distanceKm });
     setLocalPending(null);
 
-    if (!places.length) return 'llm-fallback';
+    const localHandoff = buildLocalHandoff(
+      step.categories,
+      step.distanceKm,
+      usingGuestLocation
+    );
 
+    if (!places.length) {
+      appendModelMessage({
+        text: guestUiTFormat(locale, 'askVailoLocalEmpty', {
+          category: categoryLabel || 'local',
+          km: step.distanceKm,
+        }),
+        localHandoff,
+      });
+      return 'handled';
+    }
+
+    const farFromStay =
+      usingGuestLocation &&
+      origin &&
+      startCoords &&
+      askVailoDistanceKm(origin, startCoords) > FAR_FROM_STAY_KM;
     appendModelMessage({
-      text: guestUiTFormat(locale, 'askVailoLocalIntro', {
-        category: categoryLabel,
-        km: step.distanceKm,
-      }),
+      text: [
+        guestUiTFormat(locale, introKey, {
+          category: categoryLabel,
+          km: step.distanceKm,
+          place: namedPlace?.label || '',
+        }),
+        farFromStay ? t('askVailoLocationFarFromStay') : '',
+      ]
+        .filter(Boolean)
+        .join(' '),
       places,
+      localHandoff,
     });
     return 'handled';
+  };
+
+  const rememberGuestCoords = (coords: GuestCoords | null) => {
+    guestCoordsRef.current = coords;
+    setGuestCoords(coords);
+  };
+
+  const rememberPlaceAnchor = (anchor: PlaceAnchor | null) => {
+    placeAnchorRef.current = anchor;
+    setPlaceAnchor(anchor);
+  };
+
+  const resolveNamedPlace = async (query: string) => {
+    const country = String(
+      propertyType?.country || property?.country || listingAreaCtx?.country || ''
+    ).trim();
+    const cityArea = String(
+      listingAreaCtx?.masterArea || propertyType?.city || propertyType?.area || property?.city || ''
+    ).trim();
+    const queries = [
+      query,
+      country ? `${query}, ${country}` : '',
+      ...buildGeocodeQueryVariants(query, cityArea, country),
+    ].filter((value, index, list) => value && list.indexOf(value) === index);
+    let lastNotFound: Awaited<ReturnType<typeof resolveCustomLocation>> | null = null;
+    for (const candidate of queries.slice(0, 4)) {
+      const resolved = await resolveCustomLocation(
+        candidate,
+        { propCoords: startCoords, country, cityArea },
+        locale
+      );
+      if (resolved.type === 'single' || resolved.type === 'choose') return resolved;
+      lastNotFound = resolved;
+    }
+    return lastNotFound;
+  };
+
+  const continueLocalQuestion = (text: string) => {
+    const step = nextAskVailoLocalStep({
+      text,
+      pending: localPending,
+      session: localSession,
+      categoryOptions,
+      parentPrimaries: parentCategories.map((cat) => cat.primary),
+      hasGuestLocation: Boolean(guestCoordsRef.current || guestCoords),
+      locationResolved: Boolean(
+        localPending?.locationResolved ||
+          guestCoordsRef.current ||
+          guestCoords ||
+          placeAnchorRef.current
+      ),
+    });
+    if (step.type !== 'not-local') {
+      applyLocalStep(step);
+      return true;
+    }
+    return false;
+  };
+
+  const continueLocalAfterLocation = (
+    coords: { lat: number; lng: number } | null,
+    pending: AskVailoLocalPending
+  ) => {
+    if (coords) rememberGuestCoords(coords);
+    else rememberGuestCoords(null);
+    const step = nextAskVailoLocalStep({
+      text: pending.originalQuestion,
+      pending: { ...pending, awaiting: 'location' },
+      session: localSession,
+      categoryOptions,
+      parentPrimaries: parentCategories.map((cat) => cat.primary),
+      hasGuestLocation: Boolean(coords),
+      locationResolved: true,
+    });
+    if (step.type === 'not-local') return;
+    const result = applyLocalStep(step, coords);
+    if (result === 'llm-fallback') {
+      appendModelMessage({
+        text: guestUiTFormat(locale, 'askVailoLocalEmpty', {
+          category: categoryLabelsForPrimaries(pending.categories, categoryOptions) || 'local',
+          km: pending.distanceKm ?? '',
+        }),
+      });
+    }
+  };
+
+  const enableGuestLocation = () => {
+    const pending = localPending;
+    if (!pending || pending.awaiting !== 'location' || isSending) return;
+    setIsSending(true);
+    void readBestGuestPosition().then((coords) => {
+      setIsSending(false);
+      if (!coords) {
+        appendModelMessage({ text: t('askVailoLocationDenied') });
+        continueLocalAfterLocation(null, pending);
+        return;
+      }
+      continueLocalAfterLocation(coords, pending);
+    });
+  };
+
+  const useVillaLocation = () => {
+    const pending = localPending;
+    if (!pending || pending.awaiting !== 'location' || isSending) return;
+    continueLocalAfterLocation(null, pending);
   };
 
   const sendMessage = async (overrideText?: string) => {
@@ -557,61 +899,60 @@ export default function GuestAskVailo({
     setPendingImage(null);
 
     if (!pendingImageSnapshot && trimmed) {
-      const step = nextAskVailoLocalStep({
-        text: trimmed,
-        pending: localPending,
-        session: localSession,
-        categoryOptions,
-        parentPrimaries: parentCategories.map((cat) => cat.primary),
-      });
-      if (step.type !== 'not-local') {
-        const result = applyLocalStep(step);
-        if (result === 'handled') return;
+      const localish =
+        Boolean(localPending) || isAskVailoLocalQuestion(trimmed, categoryOptions);
+      const placeQuery = localish ? extractLocationQuery(trimmed) : null;
+      if (placeQuery) {
         setIsSending(true);
         try {
-          if (!propertyId || !typeId) {
-            throw new Error('Missing property context for assistant.');
-          }
-          const categoryLabel = categoryLabelsForPrimaries(
-            step.type === 'ready' ? step.categories : localSession.categories,
-            categoryOptions
-          );
-          const distanceKm = step.type === 'ready' ? step.distanceKm : localSession.distanceKm;
-          const userText = [
-            step.type === 'ready' ? step.originalQuestion : trimmed,
-            categoryLabel ? `Preferred category: ${categoryLabel}.` : '',
-            distanceKm != null ? `Preferred distance: within ${distanceKm} km.` : '',
-            'Recommend listed Vailo places with their exact names.',
-          ]
-            .filter(Boolean)
-            .join('\n');
-          const llm = await askGuestPropertyAssistantCallable({
-            propertyId,
-            typeId,
-            systemInstruction: systemPrompt,
-            contents: [
-              ...buildHistoryContents(messages),
-              { role: 'user', parts: [{ text: userText }] },
-            ],
-          });
-          const replyText =
-            (llm.text || '').trim() ||
-            guestUiTFormat(locale, 'askVailoLocalEmpty', {
-              category: categoryLabel || 'local',
-              km: distanceKm ?? '',
+          const resolved = await resolveNamedPlace(placeQuery);
+          if (!resolved || resolved.type === 'not_found') {
+            rememberPlaceAnchor(null);
+            appendModelMessage({
+              text:
+                resolved?.message ||
+                guestUiTFormat(locale, 'askVailoPlaceNotFound', { place: placeQuery }),
             });
-          appendModelMessage({ text: replyText });
+            return;
+          }
+          if (resolved.type === 'choose') {
+            pendingPlaceQuestionRef.current = trimmed;
+            appendModelMessage({
+              text: resolved.message,
+              localAsk: 'place',
+              placeChoices: resolved.candidates,
+            });
+            return;
+          }
+          rememberPlaceAnchor({
+            label: shortPlaceLabel(resolved.place.label, placeQuery),
+            lat: resolved.place.lat,
+            lng: resolved.place.lng,
+          });
         } catch (err) {
-          console.error('assistant error:', err);
-          setError(
-            httpsCallableMessage(err, 'Something went wrong. Please try again in a moment.')
-          );
-          setMessages((prev) => prev.slice(0, -1));
-          setInput(trimmed);
+          console.error('place lookup failed:', err);
+          rememberPlaceAnchor(null);
+          appendModelMessage({
+            text: guestUiTFormat(locale, 'askVailoPlaceNotFound', { place: placeQuery }),
+          });
+          return;
         } finally {
           setIsSending(false);
         }
-        return;
+      } else if (isAskVailoNearbyLocationQuestion(trimmed)) {
+        rememberPlaceAnchor(null);
+      }
+      if (continueLocalQuestion(trimmed)) return;
+      if (isAskVailoExcursionQuestion(trimmed)) {
+        const excursions = collectAskVailoExcursions(excursionListings, trimmed);
+        if (excursions.length) {
+          appendModelMessage({
+            text: t('askVailoExcursionIntro'),
+            excursions,
+            bookHandoff: buildBookHandoff(excursions),
+          });
+          return;
+        }
       }
       setLocalPending(null);
     }
@@ -694,6 +1035,9 @@ export default function GuestAskVailo({
       const guestQuestionForEscalation =
         trimmed ||
         (pendingImageSnapshot ? 'Guest sent a photo and needs help with their stay.' : '');
+      const questionHandoff = trimmed
+        ? handoffFromQuestion(trimmed)
+        : { bookHandoff: undefined, localHandoff: undefined };
 
       setMessages((prev) => [
         ...prev,
@@ -703,6 +1047,8 @@ export default function GuestAskVailo({
           text: replyText,
           guestQuestion: guestQuestionForEscalation || undefined,
           showEscalation: needsEscalation,
+          bookHandoff: questionHandoff.bookHandoff,
+          localHandoff: questionHandoff.localHandoff,
           escalation:
             needsEscalation && guestQuestionForEscalation
               ? { status: 'pending' as const }
@@ -901,41 +1247,94 @@ export default function GuestAskVailo({
                   <div className="h-8 w-8 rounded-full bg-gradient-to-br from-[#C5A059] to-[#a88648] flex items-center justify-center shrink-0 mt-0.5">
                     <Bot size={14} className="text-white" />
                   </div>
-                  <div className="max-w-[92%] bg-white border border-gray-100 text-gray-800 rounded-2xl rounded-tl-md px-4 py-3 shadow-sm">
+                  <div
+                    className={`${
+                      msg.places?.length || msg.excursions?.length
+                        ? 'max-w-[calc(100%-2.6rem)] overflow-hidden'
+                        : 'max-w-[92%]'
+                    } bg-white border border-gray-100 text-gray-800 rounded-2xl rounded-tl-md px-4 py-3 shadow-sm`}
+                  >
                     <GuestAskVailoMessage
                       text={msg.text}
                       bookLabel={t('askVailoOpenBook')}
                       localLabel={t('askVailoOpenLocal')}
                       places={msg.places}
+                      excursions={msg.excursions}
+                      bookHandoff={msg.bookHandoff}
+                      localHandoff={msg.localHandoff}
+                      propertyId={propertyId}
+                      typeId={typeId}
+                      mapAreaHint={mapAreaHint}
                       onOpenBookArrange={onOpenBookArrange}
                       onOpenLiveLikeLocal={onOpenLiveLikeLocal}
                     />
-                    {msg.localAsk && localPending?.awaiting === msg.localAsk ? (
+                    {(msg.localAsk === 'place' && msg.placeChoices?.length) ||
+                    (msg.localAsk && msg.id === latestLocalAskId && localPending?.awaiting === msg.localAsk) ? (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {(msg.localAsk === 'category' ? parentCategories : distanceOptions.map((km) => ({
-                          primary: km,
-                          label: km,
-                        }))).map((option) => (
-                          <button
-                            key={option.primary}
-                            type="button"
-                            onClick={() =>
-                              void sendMessage(
-                                msg.localAsk === 'distance'
-                                  ? option.primary
-                                  : option.label
-                              )
-                            }
-                            className="guest-pill px-3.5 py-2 rounded-full text-sm font-medium text-[#0B4F5C] bg-[#0B4F5C]/5 border border-[#0B4F5C]/10 hover:bg-[#C5A059]/10 hover:border-[#C5A059]/30 transition-colors"
-                          >
-                            {option.label}
-                          </button>
-                        ))}
+                        {msg.localAsk === 'place' ? (
+                          (msg.placeChoices || []).map((place) => (
+                            <button
+                              key={`${place.label}-${place.lat}-${place.lng}`}
+                              type="button"
+                              onClick={() => {
+                                rememberPlaceAnchor({
+                                  label: shortPlaceLabel(place.label, place.label),
+                                  lat: place.lat,
+                                  lng: place.lng,
+                                });
+                                continueLocalQuestion(
+                                  pendingPlaceQuestionRef.current || place.label
+                                );
+                              }}
+                              className="guest-pill px-3.5 py-2 rounded-full text-sm font-medium text-[#0B4F5C] bg-[#0B4F5C]/5 border border-[#0B4F5C]/10 hover:bg-[#C5A059]/10 hover:border-[#C5A059]/30 transition-colors"
+                            >
+                              {place.label}
+                            </button>
+                          ))
+                        ) : msg.localAsk === 'location' ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={enableGuestLocation}
+                              className="guest-pill px-3.5 py-2 rounded-full text-sm font-medium text-white bg-[#0B4F5C] hover:bg-[#083a43] transition-colors"
+                            >
+                              {t('askVailoEnableLocation')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={useVillaLocation}
+                              className="guest-pill px-3.5 py-2 rounded-full text-sm font-medium text-[#0B4F5C] bg-[#0B4F5C]/5 border border-[#0B4F5C]/10 hover:bg-[#C5A059]/10 hover:border-[#C5A059]/30 transition-colors"
+                            >
+                              {t('askVailoUseVillaLocation')}
+                            </button>
+                          </>
+                        ) : (
+                          (msg.localAsk === 'category' ? parentCategories : distanceOptions.map((km) => ({
+                            primary: km,
+                            label: km,
+                          }))).map((option) => (
+                            <button
+                              key={option.primary}
+                              type="button"
+                              onClick={() =>
+                                void sendMessage(
+                                  msg.localAsk === 'distance'
+                                    ? option.primary
+                                    : option.label
+                                )
+                              }
+                              className="guest-pill px-3.5 py-2 rounded-full text-sm font-medium text-[#0B4F5C] bg-[#0B4F5C]/5 border border-[#0B4F5C]/10 hover:bg-[#C5A059]/10 hover:border-[#C5A059]/30 transition-colors"
+                            >
+                              {option.label}
+                            </button>
+                          ))
+                        )}
                       </div>
                     ) : null}
                     {(msg.showEscalation ?? assistantReplyNeedsEscalation(msg.text)) &&
                       !msg.localAsk &&
-                      !msg.places?.length && (
+                      !msg.places?.length &&
+                      !msg.excursions?.length && (
                       <EscalationHelp
                         guestQuestion={msg.guestQuestion}
                         propertyName={propertyName}

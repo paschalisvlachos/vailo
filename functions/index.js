@@ -2723,6 +2723,9 @@ registerGuestApplianceGuide({ firestore, firebaseExports: exports });
 const { registerGuestPropertyAssistantChat } = require("./guestPropertyAssistantChat");
 registerGuestPropertyAssistantChat({ firebaseExports: exports });
 
+const { registerGuestLiveLikeLocalPlan } = require("./guestLiveLikeLocalPlan");
+registerGuestLiveLikeLocalPlan({ firebaseExports: exports });
+
 const { registerHouseGuideImportAi } = require("./houseGuideImportAi");
 registerHouseGuideImportAi({ firebaseExports: exports });
 

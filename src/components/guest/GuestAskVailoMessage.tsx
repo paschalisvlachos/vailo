@@ -4,7 +4,9 @@ import {
   type AskVailoAction,
   type AskVailoInlinePart,
 } from '../../lib/guestAskVailoFormat';
-import type { AskVailoLocalPlace } from '../../lib/guestAskVailoLocal';
+import type { AskVailoBookHandoff, AskVailoLocalHandoff } from '../../lib/guestAskVailoHandoff';
+import type { AskVailoExcursionCard, AskVailoLocalPlace } from '../../lib/guestAskVailoLocal';
+import GuestAskVailoExcursionCards from './GuestAskVailoExcursionCards';
 import GuestAskVailoPlaceCards from './GuestAskVailoPlaceCards';
 
 type Props = {
@@ -12,8 +14,14 @@ type Props = {
   bookLabel: string;
   localLabel: string;
   places?: AskVailoLocalPlace[];
-  onOpenBookArrange?: () => void;
-  onOpenLiveLikeLocal?: () => void;
+  excursions?: AskVailoExcursionCard[];
+  bookHandoff?: AskVailoBookHandoff;
+  localHandoff?: AskVailoLocalHandoff;
+  propertyId?: string | null;
+  typeId?: string | null;
+  mapAreaHint?: string;
+  onOpenBookArrange?: (handoff?: AskVailoBookHandoff) => void;
+  onOpenLiveLikeLocal?: (handoff?: AskVailoLocalHandoff) => void;
 };
 
 function ActionButton({
@@ -21,13 +29,24 @@ function ActionButton({
   label,
   onOpenBookArrange,
   onOpenLiveLikeLocal,
+  bookHandoff,
+  localHandoff,
 }: {
   action: AskVailoAction;
   label: string;
-  onOpenBookArrange?: () => void;
-  onOpenLiveLikeLocal?: () => void;
+  onOpenBookArrange?: (handoff?: AskVailoBookHandoff) => void;
+  onOpenLiveLikeLocal?: (handoff?: AskVailoLocalHandoff) => void;
+  bookHandoff?: AskVailoBookHandoff;
+  localHandoff?: AskVailoLocalHandoff;
 }) {
-  const onClick = action === 'book' ? onOpenBookArrange : onOpenLiveLikeLocal;
+  const onClick =
+    action === 'book'
+      ? onOpenBookArrange
+        ? () => onOpenBookArrange(bookHandoff)
+        : undefined
+      : onOpenLiveLikeLocal
+        ? () => onOpenLiveLikeLocal(localHandoff)
+        : undefined;
   if (!onClick) {
     return <span className="font-semibold text-[#0B4F5C]">{label}</span>;
   }
@@ -47,10 +66,14 @@ function InlineParts({
   parts,
   onOpenBookArrange,
   onOpenLiveLikeLocal,
+  bookHandoff,
+  localHandoff,
 }: {
   parts: AskVailoInlinePart[];
-  onOpenBookArrange?: () => void;
-  onOpenLiveLikeLocal?: () => void;
+  onOpenBookArrange?: (handoff?: AskVailoBookHandoff) => void;
+  onOpenLiveLikeLocal?: (handoff?: AskVailoLocalHandoff) => void;
+  bookHandoff?: AskVailoBookHandoff;
+  localHandoff?: AskVailoLocalHandoff;
 }) {
   return (
     <>
@@ -64,6 +87,8 @@ function InlineParts({
             label={part.label}
             onOpenBookArrange={onOpenBookArrange}
             onOpenLiveLikeLocal={onOpenLiveLikeLocal}
+            bookHandoff={bookHandoff}
+            localHandoff={localHandoff}
           />
         )
       )}
@@ -76,10 +101,17 @@ export default function GuestAskVailoMessage({
   bookLabel,
   localLabel,
   places,
+  excursions,
+  bookHandoff,
+  localHandoff,
+  propertyId,
+  typeId,
+  mapAreaHint,
   onOpenBookArrange,
   onOpenLiveLikeLocal,
 }: Props) {
   const blocks = parseAskVailoReply(text);
+  const hasStructuredResults = Boolean(places?.length || excursions?.length);
   const actions = new Set<AskVailoAction>();
   for (const block of blocks) {
     if (block.type !== 'paragraph') continue;
@@ -89,6 +121,8 @@ export default function GuestAskVailoMessage({
   }
   if (/book\s*&\s*arrange|book and arrange/i.test(text)) actions.add('book');
   if (/live like a local/i.test(text)) actions.add('local');
+  if (excursions?.length) actions.add('book');
+  if (places?.length) actions.add('local');
 
   const cardAction: AskVailoAction | null =
     actions.has('book') && onOpenBookArrange
@@ -97,7 +131,11 @@ export default function GuestAskVailoMessage({
         ? 'local'
         : null;
   const onOpenCard =
-    cardAction === 'book' ? onOpenBookArrange : cardAction === 'local' ? onOpenLiveLikeLocal : undefined;
+    cardAction === 'book'
+      ? () => onOpenBookArrange?.(bookHandoff)
+      : cardAction === 'local'
+        ? () => onOpenLiveLikeLocal?.(localHandoff)
+        : undefined;
 
   return (
     <div className="space-y-3">
@@ -108,9 +146,11 @@ export default function GuestAskVailoMessage({
               parts={block.parts}
               onOpenBookArrange={onOpenBookArrange}
               onOpenLiveLikeLocal={onOpenLiveLikeLocal}
+              bookHandoff={bookHandoff}
+              localHandoff={localHandoff}
             />
           </p>
-        ) : (
+        ) : hasStructuredResults ? null : (
           <div key={`i-${index}`} className="space-y-2">
             {block.items.map((item, itemIndex) => {
               const body = (
@@ -142,14 +182,38 @@ export default function GuestAskVailoMessage({
         )
       )}
 
-      {places?.length ? <GuestAskVailoPlaceCards places={places} /> : null}
+      {places?.length ? (
+        <GuestAskVailoPlaceCards
+          places={places}
+          propertyId={propertyId}
+          typeId={typeId}
+          mapAreaHint={mapAreaHint}
+        />
+      ) : null}
+      {excursions?.length ? (
+        <GuestAskVailoExcursionCards
+          excursions={excursions}
+          onOpen={(listingKey) =>
+            onOpenBookArrange?.(
+              listingKey
+                ? {
+                    listingKeys: bookHandoff?.listingKeys?.length
+                      ? bookHandoff.listingKeys
+                      : [listingKey],
+                    openListingKey: listingKey,
+                  }
+                : bookHandoff
+            )
+          }
+        />
+      ) : null}
 
       {actions.size > 0 && (
         <div className="flex flex-col gap-2 pt-1">
           {actions.has('book') && onOpenBookArrange ? (
             <button
               type="button"
-              onClick={onOpenBookArrange}
+              onClick={() => onOpenBookArrange(bookHandoff)}
               className="guest-btn-action w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-[#0B4F5C] text-[#C5A059] hover:bg-[#083a43] transition-colors"
             >
               <ShoppingBag size={16} />
@@ -159,7 +223,7 @@ export default function GuestAskVailoMessage({
           {actions.has('local') && onOpenLiveLikeLocal ? (
             <button
               type="button"
-              onClick={onOpenLiveLikeLocal}
+              onClick={() => onOpenLiveLikeLocal(localHandoff)}
               className="guest-btn-action w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-[#0B4F5C]/15 bg-white text-[#0B4F5C] hover:bg-[#0B4F5C]/5 transition-colors"
             >
               <Compass size={16} />

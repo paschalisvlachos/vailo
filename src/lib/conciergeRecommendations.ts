@@ -26,6 +26,7 @@ export type ConciergePickItem = {
   latitude?: number;
   longitude?: number;
   sourceAreaLabel?: string;
+  category?: string;
 };
 
 type PoolEntry = {
@@ -42,10 +43,16 @@ type PoolEntry = {
   sourceAreaLabel?: string;
 };
 
+export type ConciergePickGroup = {
+  categoryName: string;
+  items: ConciergePickItem[];
+};
+
 export type ProcessedConciergeRecommendations = {
   replyText: string;
   categoryName: string;
   curatedItems: ConciergePickItem[];
+  categoryGroups: ConciergePickGroup[];
   textOnly: ConciergeRecommendation[];
   unverifiedMentions: UnverifiedAiMention[];
 };
@@ -186,7 +193,7 @@ function titleMatchesPool(title: string, entry: PoolEntry): boolean {
   return false;
 }
 
-function poolEntryToPick(entry: PoolEntry): ConciergePickItem {
+function poolEntryToPick(entry: PoolEntry, category?: string): ConciergePickItem {
   return {
     title: entry.name,
     description: entry.description,
@@ -197,7 +204,24 @@ function poolEntryToPick(entry: PoolEntry): ConciergePickItem {
     latitude: entry.latitude,
     longitude: entry.longitude,
     sourceAreaLabel: entry.sourceAreaLabel,
+    category: category || entry.category,
   };
+}
+
+function groupCuratedItems(items: ConciergePickItem[]): ConciergePickGroup[] {
+  const groups: ConciergePickGroup[] = [];
+  const indexByCategory = new Map<string, number>();
+  for (const item of items) {
+    const categoryName = String(item.category || '').trim() || 'Recommendations';
+    const existing = indexByCategory.get(categoryName);
+    if (existing == null) {
+      indexByCategory.set(categoryName, groups.length);
+      groups.push({ categoryName, items: [item] });
+    } else {
+      groups[existing].items.push(item);
+    }
+  }
+  return groups;
 }
 
 export function processConciergeRecommendations(
@@ -209,6 +233,7 @@ export function processConciergeRecommendations(
       replyText: reply.replyText,
       categoryName: '',
       curatedItems: [],
+      categoryGroups: [],
       textOnly: [],
       unverifiedMentions: [],
     };
@@ -233,7 +258,7 @@ export function processConciergeRecommendations(
 
     if (matchIdx >= 0) {
       usedPoolIndexes.add(matchIdx);
-      curatedItems.push(poolEntryToPick(pool[matchIdx]));
+      curatedItems.push(poolEntryToPick(pool[matchIdx], rec.category || pool[matchIdx].category));
     } else {
       textOnly.push({
         title,
@@ -243,7 +268,14 @@ export function processConciergeRecommendations(
     }
   }
 
+  const categoryGroups = groupCuratedItems(curatedItems);
+  const categoryNames = [
+    ...categoryGroups.map((group) => group.categoryName),
+    ...textOnly.map((item) => item.category?.trim() || ''),
+  ].filter(Boolean);
+  const uniqueCategoryNames = [...new Set(categoryNames)];
   const categoryName =
+    uniqueCategoryNames.join(' · ') ||
     reply.recommendations.find((r) => r.category?.trim())?.category?.trim() ||
     textOnly[0]?.category?.trim() ||
     'Recommendations';
@@ -259,6 +291,7 @@ export function processConciergeRecommendations(
     replyText: reply.replyText,
     categoryName,
     curatedItems,
+    categoryGroups,
     textOnly,
     unverifiedMentions,
   };

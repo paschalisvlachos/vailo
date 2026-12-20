@@ -48,6 +48,7 @@ import { usePlatformLanguages } from '../../hooks/usePlatformLanguages';
 import { usePwaInstall } from '../../hooks/usePwaInstall';
 import { useGuestPwaManifest } from '../../hooks/useGuestPwaManifest';
 import { buildGuestWhatsAppLink } from '../../lib/whatsappLink';
+import type { AskVailoBookHandoff, AskVailoLocalHandoff } from '../../lib/guestAskVailoHandoff';
 import { isGuestPortalAccessRequired, readGuestPortalSession, writeGuestPortalSession, clearGuestPortalSession, sessionMatchesOpenPreArrivalContext, type GuestPortalSession } from '../../lib/guestAccess';
 import { isPreArrivalPortalView, clearPreArrivalViewIntent } from '../../lib/guestPreArrival';
 import { isPreArrivalCheckInEnabled } from '../../lib/preArrivalSettings';
@@ -691,8 +692,10 @@ function GuestPortalPage({
   }, [restartingCheckIn, propertyId, typeId, handleSessionCleared]);
 
   const { track } = useGuestAnalytics();
-  const openLiveLikeLocal = useCallback(() => {
+  const [liveLikeLocalHandoff, setLiveLikeLocalHandoff] = useState<AskVailoLocalHandoff | null>(null);
+  const openLiveLikeLocal = useCallback((handoff?: AskVailoLocalHandoff) => {
     track('live_like_local_open');
+    setLiveLikeLocalHandoff(handoff?.categories?.length ? handoff : null);
     setActiveView('aiExpert');
   }, [track]);
   const openAssistant = useCallback(() => setActiveView('assistant'), []);
@@ -700,9 +703,17 @@ function GuestPortalPage({
   const openExplore = useCallback(() => setActiveView('explore'), []);
   const openSavedGems = useCallback(() => setActiveView('savedGems'), []);
   const [bookCategoryId, setBookCategoryId] = useState('');
+  const [bookHandoff, setBookHandoff] = useState<AskVailoBookHandoff | null>(null);
   const openBook = useCallback((categoryId?: string) => {
     track('book_arrange_open');
+    setBookHandoff(null);
     setBookCategoryId(typeof categoryId === 'string' ? categoryId.trim() : '');
+    setActiveView('book');
+  }, [track]);
+  const openBookFromAskVailo = useCallback((handoff?: AskVailoBookHandoff) => {
+    track('book_arrange_open');
+    setBookCategoryId('');
+    setBookHandoff(handoff?.listingKeys?.length ? handoff : null);
     setActiveView('book');
   }, [track]);
   const openStay = useCallback(() => {
@@ -1209,7 +1220,15 @@ function GuestPortalPage({
         ) : activeView === 'aiExpert' ? (
           <Suspense fallback={<GuestSubviewFallback />}>
             <AiExpertView
-              onClose={() => setActiveView('portal')}
+              key={
+                liveLikeLocalHandoff
+                  ? `llal-${liveLikeLocalHandoff.categories.join(',')}-${liveLikeLocalHandoff.distanceKm ?? ''}-${liveLikeLocalHandoff.locationLabel || ''}`
+                  : 'llal-wizard'
+              }
+              onClose={() => {
+                setLiveLikeLocalHandoff(null);
+                setActiveView('portal');
+              }}
               property={property}
               propertyType={typeData}
               features={features}
@@ -1218,6 +1237,7 @@ function GuestPortalPage({
               setLocale={setLocale}
               localeOptions={localeOptions}
               isMobileFramePreview={isMobileFramePreview}
+              startHandoff={liveLikeLocalHandoff}
             />
           </Suspense>
         ) : activeView === 'explore' ? (
@@ -1247,7 +1267,7 @@ function GuestPortalPage({
         ) : activeView === 'book' ? (
           <Suspense fallback={<GuestSubviewFallback />}>
             <GuestBookArrange
-              key={bookCategoryId || 'book-all'}
+              key={`${bookCategoryId || 'book-all'}:${(bookHandoff?.listingKeys || []).join(',')}:${bookHandoff?.openListingKey || ''}`}
               listings={excursionListings}
               listingsLoading={excursionsLoading}
               propertyId={propertyId || ''}
@@ -1266,6 +1286,8 @@ function GuestPortalPage({
               googleRating={showGoogleRating ? googleRating : undefined}
               googleReviewUrl={googleReviewUrl}
               initialCategoryId={bookCategoryId}
+              initialListingKeys={bookHandoff?.listingKeys}
+              initialOpenListingKey={bookHandoff?.openListingKey}
               onOverlayOpenChange={setExcursionOverlayOpen}
               isMobileFramePreview={isMobileFramePreview}
               viatorDestinationId={viatorDestinationId}
@@ -1337,8 +1359,9 @@ function GuestPortalPage({
                 setActiveView('portal');
                 setReportSheetOpen(true);
               }}
-              onOpenBookArrange={() => openBook()}
+              onOpenBookArrange={openBookFromAskVailo}
               onOpenLiveLikeLocal={openLiveLikeLocal}
+              mapAreaHint={mapAreaHint}
               isMobileFramePreview={isMobileFramePreview}
             />
           </Suspense>
@@ -1378,6 +1401,8 @@ function GuestPortalPage({
             isMobileFramePreview={isMobileFramePreview}
             onHome={() => {
               setBookCategoryId('');
+              setBookHandoff(null);
+              setLiveLikeLocalHandoff(null);
               setActiveView('portal');
             }}
             onAssistant={openAskVailo}

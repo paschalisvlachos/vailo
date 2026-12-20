@@ -1,5 +1,3 @@
-import { getGenerativeModel } from 'firebase/ai';
-import { ai } from './firebase';
 import {
   namesLikelySame,
   normalizePlaceName,
@@ -290,6 +288,10 @@ STRICT RULES:
 Return ONLY a JSON string array, no markdown.`;
 
   try {
+    const [{ getGenerativeModel }, { ai }] = await Promise.all([
+      import('firebase/ai'),
+      import('./firebase'),
+    ]);
     const model = getGenerativeModel(ai, { model: 'gemini-3.8-flash' });
     const result = await model.generateContent(prompt);
     const text = result.response.text().trim();

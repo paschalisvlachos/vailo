@@ -257,6 +257,28 @@ export async function askGuestPropertyAssistantCallable(
   return res.data;
 }
 
+export type GuestLiveLikeLocalPlanRequest = {
+  propertyId: string;
+  typeId: string;
+  systemInstruction: string;
+  prompt: string;
+};
+
+export type GuestLiveLikeLocalPlanResponse = {
+  text: string;
+  model?: string;
+};
+
+export async function generateGuestLiveLikeLocalPlanCallable(
+  req: GuestLiveLikeLocalPlanRequest
+): Promise<GuestLiveLikeLocalPlanResponse> {
+  const res = await httpsCallable<
+    GuestLiveLikeLocalPlanRequest,
+    GuestLiveLikeLocalPlanResponse
+  >(cloudFunctions, 'generateGuestLiveLikeLocalPlan', { timeout: 120000 })(req);
+  return res.data;
+}
+
 export async function logGuestPortalAnalyticsCallable(params: {
   propertyId: string;
   typeId: string;

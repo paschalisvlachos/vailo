@@ -84,6 +84,8 @@ type Props = {
   googleRating?: number;
   googleReviewUrl?: string | null;
   initialCategoryId?: string;
+  initialListingKeys?: string[];
+  initialOpenListingKey?: string;
   onOverlayOpenChange?: (open: boolean) => void;
   isMobileFramePreview?: boolean;
   /** When set, show Viator affiliate catalog for this area (coexists with local listings). */
@@ -166,6 +168,8 @@ export default function GuestBookArrange({
   googleRating,
   googleReviewUrl,
   initialCategoryId = '',
+  initialListingKeys,
+  initialOpenListingKey = '',
   onOverlayOpenChange,
   isMobileFramePreview = false,
   viatorDestinationId = null,
@@ -186,6 +190,10 @@ export default function GuestBookArrange({
   } | null>(null);
   const [selected, setSelected] = useState<GuestExcursionListing | null>(null);
   const [bookingListing, setBookingListing] = useState<GuestExcursionListing | null>(null);
+  const [focusedListingKeys, setFocusedListingKeys] = useState<string[]>(
+    () => (initialListingKeys || []).map((key) => key.trim()).filter(Boolean)
+  );
+  const openedInitialListingRef = useRef(false);
   const heroPhotoRef = useRef<string | null>(null);
   const featuredScrollRef = useRef<HTMLDivElement>(null);
   const [featuredActiveIndex, setFeaturedActiveIndex] = useState(0);
@@ -335,6 +343,42 @@ export default function GuestBookArrange({
       .sort((a, b) => a.excursion.title.localeCompare(b.excursion.title));
   }, [listings, activeSubcategory]);
 
+  const focusedListings = useMemo(() => {
+    if (!focusedListingKeys.length) return [];
+    const wanted = new Set(focusedListingKeys);
+    return listings
+      .filter((listing) => {
+        const excursionId = listing.excursion.id?.trim() || '';
+        if (!excursionId) return false;
+        return wanted.has(
+          featuredListingKey({
+            providerId: listing.providerId,
+            excursionId,
+          })
+        );
+      })
+      .sort((a, b) => a.excursion.title.localeCompare(b.excursion.title));
+  }, [listings, focusedListingKeys]);
+
+  useEffect(() => {
+    if (openedInitialListingRef.current) return;
+    const openKey = initialOpenListingKey.trim();
+    if (!openKey || listingsLoading) return;
+    const match = listings.find((listing) => {
+      const excursionId = listing.excursion.id?.trim() || '';
+      if (!excursionId) return false;
+      return (
+        featuredListingKey({
+          providerId: listing.providerId,
+          excursionId,
+        }) === openKey
+      );
+    });
+    if (!match) return;
+    openedInitialListingRef.current = true;
+    setSelected(match);
+  }, [initialOpenListingKey, listings, listingsLoading]);
+
   const overlayOpen = selected != null || bookingListing != null;
   useEffect(() => {
     onOverlayOpenChange?.(overlayOpen);
@@ -372,7 +416,30 @@ export default function GuestBookArrange({
         }`}
       >
         <div className="flex-1 min-h-0 overflow-y-auto">
-          {activeSubcategory ? (
+          {focusedListingKeys.length > 0 && (listingsLoading || focusedListings.length > 0) ? (
+            <SubcategoryListView
+              title="Experiences"
+              categoryLabel="Matching results"
+              subtitle="Experiences from your Ask Vailo search"
+              listings={focusedListings}
+              loading={listingsLoading}
+              propertyId={propertyId}
+              typeId={typeId}
+              googlePlaceId={googlePlaceId}
+              locale={locale}
+              setLocale={setLocale}
+              localeOptions={localeOptions}
+              showLanguage={showLanguage}
+              hasPropertyCoords={hasPropertyCoords}
+              onOpenMap={onOpenMap}
+              websiteUrl={websiteUrl}
+              googleRating={googleRating}
+              googleReviewUrl={googleReviewUrl}
+              onBack={() => setFocusedListingKeys([])}
+              onSelect={setSelected}
+              t={t}
+            />
+          ) : activeSubcategory ? (
             <SubcategoryListView
               title={activeSubcategory.subcategory.label}
               categoryLabel={
@@ -810,6 +877,7 @@ function FeaturedListingCard({
 function SubcategoryListView({
   title,
   categoryLabel,
+  subtitle,
   listings,
   loading,
   propertyId,
@@ -830,6 +898,7 @@ function SubcategoryListView({
 }: {
   title: string;
   categoryLabel: string;
+  subtitle?: string;
   listings: GuestExcursionListing[];
   loading: boolean;
   propertyId: string;
@@ -931,7 +1000,7 @@ function SubcategoryListView({
               {title}
             </h1>
             <p className="mt-2 text-[15px] font-semibold text-white">
-              {categoryLabel} services
+              {subtitle || `${categoryLabel} services`}
             </p>
           </div>
         </div>

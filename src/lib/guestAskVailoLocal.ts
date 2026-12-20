@@ -9,6 +9,14 @@ import {
 } from './categoryLocale';
 import { isHikingTrailsCategory, trailCoords, type LocalTrailRecord } from './localTrailsCore';
 import { resolveLocalizedString } from './propertyContentLocales';
+import {
+  excursionDurationLabel,
+  excursionLowestAdultPrice,
+  formatExcursionPrice,
+  type Excursion,
+} from './excursion';
+import { excursionCategoryLabel, isExcursionTourTypeCategory } from './excursionCategories';
+import { askVailoExcursionListingKey } from './guestAskVailoHandoff';
 
 const MAX_LOCAL_PLACES = 6;
 const MAX_PLACES_PER_CATEGORY = 4;
@@ -51,6 +59,9 @@ const EXCURSION_RE =
 const LOCAL_RE =
   /\b(today|nearby|near(?:by)?|local|restaurant|taverna|eat|food|beach|hike|hiking|trail|visit|drink|coffee|cafe|café|dinner|lunch|breakfast|brunch|what should we do|where should we|live like a local|places?|spots?)\b/i;
 
+const NEARBY_LOCATION_RE =
+  /\b(near me|nearby|near here|close to me|close by|around me|around here|my location|current location|where i am|κοντά μου|κοντα μου)\b/i;
+
 export type AskVailoLocalPlace = {
   id: string;
   name: string;
@@ -60,7 +71,55 @@ export type AskVailoLocalPlace = {
   photoUrl: string;
   googlePlaceId: string;
   googleMapsUrl: string;
+  latitude: number | null;
+  longitude: number | null;
 };
+
+export type AskVailoExcursionCard = {
+  id: string;
+  providerId: string;
+  listingKey: string;
+  title: string;
+  detail: string;
+  category: string;
+  photoUrl: string;
+  priceLabel: string;
+  providerName: string;
+};
+
+const MAX_EXCURSIONS_PER_CATEGORY = 8;
+const EXCURSION_STOP_WORDS = new Set([
+  'what',
+  'which',
+  'where',
+  'when',
+  'can',
+  'we',
+  'you',
+  'the',
+  'for',
+  'and',
+  'any',
+  'some',
+  'please',
+  'show',
+  'list',
+  'about',
+  'with',
+  'from',
+  'your',
+  'have',
+  'book',
+  'booking',
+  'excursion',
+  'excursions',
+  'experience',
+  'experiences',
+  'arrange',
+  'viator',
+  'tour',
+  'tours',
+]);
 
 export type AskVailoLocalSession = {
   categories: string[];
@@ -71,7 +130,9 @@ export type AskVailoLocalPending = {
   originalQuestion: string;
   categories: string[];
   distanceKm: number | null;
-  awaiting: 'category' | 'distance';
+  awaiting: 'category' | 'distance' | 'location';
+  useGuestLocation: boolean;
+  locationResolved?: boolean;
 };
 
 export type AskVailoLocalStep =
@@ -81,18 +142,28 @@ export type AskVailoLocalStep =
       originalQuestion: string;
       categories: string[];
       distanceKm: number | null;
+      useGuestLocation: boolean;
+    }
+  | {
+      type: 'ask-location';
+      originalQuestion: string;
+      categories: string[];
+      distanceKm: number | null;
+      useGuestLocation: true;
     }
   | {
       type: 'ask-distance';
       originalQuestion: string;
       categories: string[];
       distanceKm: null;
+      useGuestLocation: boolean;
     }
   | {
       type: 'ready';
       originalQuestion: string;
       categories: string[];
       distanceKm: number;
+      useGuestLocation: boolean;
     };
 
 export type AskVailoLocalCatalog = {
@@ -106,6 +177,8 @@ export type AskVailoLocalCatalog = {
   catalogDocs?: Record<string, unknown>[];
   subcategoriesByParentPrimary?: Record<string, CategoryMatchOption[]>;
   startCoords?: { lat: number; lng: number } | null;
+  /** When true, only places with real coordinates are kept and villa distanceKm is ignored. */
+  requirePlaceCoords?: boolean;
 };
 
 function str(value: unknown): string {
@@ -124,10 +197,25 @@ function clip(text: string, max = 140): string {
 
 function extractCoords(obj: Record<string, unknown> | null | undefined): { lat: number; lng: number } | null {
   if (!obj) return null;
-  const lat = parseFloat(String(obj.latitude ?? obj.lat ?? ''));
-  const lng = parseFloat(String(obj.longitude ?? obj.lng ?? ''));
+  const nested = asRecord(obj.coords) || asRecord(obj.location) || asRecord(obj.geo);
+  let latRaw: unknown = obj.latitude ?? obj.lat ?? nested?.latitude ?? nested?.lat;
+  let lngRaw: unknown = obj.longitude ?? obj.lng ?? nested?.longitude ?? nested?.lng;
+  if (typeof obj.coordinates === 'string' && obj.coordinates.includes(',')) {
+    const parts = obj.coordinates.split(',');
+    latRaw = parts[0]?.trim();
+    lngRaw = parts[1]?.trim();
+  }
+  const lat = parseFloat(String(latRaw ?? ''));
+  const lng = parseFloat(String(lngRaw ?? ''));
   if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
   return null;
+}
+
+export function askVailoDistanceKm(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number }
+): number {
+  return drivingKm(from.lat, from.lng, to.lat, to.lng);
 }
 
 function drivingKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -156,6 +244,10 @@ export function isAskVailoStayQuestion(text: string): boolean {
 
 export function isAskVailoExcursionQuestion(text: string): boolean {
   return EXCURSION_RE.test(text) && !LOCAL_RE.test(text);
+}
+
+export function isAskVailoNearbyLocationQuestion(text: string): boolean {
+  return NEARBY_LOCATION_RE.test(text);
 }
 
 export function parseAskVailoDistanceKm(text: string): number | null {
@@ -318,12 +410,37 @@ export function expandAskVailoCategoryPrimaries(
   return [...new Set(out.filter(Boolean))];
 }
 
+function needsGuestLocationPrompt(input: {
+  originalQuestion: string;
+  useGuestLocation: boolean;
+  hasGuestLocation?: boolean;
+  locationResolved?: boolean;
+}): boolean {
+  if (input.hasGuestLocation) return false;
+  if (input.locationResolved) return false;
+  return input.useGuestLocation || isAskVailoNearbyLocationQuestion(input.originalQuestion);
+}
+
+function guestLocationWanted(input: {
+  originalQuestion: string;
+  useGuestLocation: boolean;
+  hasGuestLocation?: boolean;
+  locationResolved?: boolean;
+}): boolean {
+  if (input.locationResolved) {
+    return Boolean(input.hasGuestLocation && (input.useGuestLocation || isAskVailoNearbyLocationQuestion(input.originalQuestion)));
+  }
+  return input.useGuestLocation || isAskVailoNearbyLocationQuestion(input.originalQuestion);
+}
+
 export function nextAskVailoLocalStep(input: {
   text: string;
   pending: AskVailoLocalPending | null;
   session: AskVailoLocalSession;
   categoryOptions: CategoryMatchOption[];
   parentPrimaries?: string[];
+  hasGuestLocation?: boolean;
+  locationResolved?: boolean;
 }): AskVailoLocalStep {
   const text = input.text.trim();
   if (!text) return { type: 'not-local' };
@@ -346,6 +463,13 @@ export function nextAskVailoLocalStep(input: {
           ? input.pending.categories
           : input.session.categories;
     const distanceKm = parsedDistance ?? input.pending.distanceKm;
+    const locationResolved = Boolean(input.locationResolved || input.pending.locationResolved);
+    const wantedGuestLocation = guestLocationWanted({
+      originalQuestion: input.pending.originalQuestion,
+      useGuestLocation: input.pending.useGuestLocation,
+      hasGuestLocation: input.hasGuestLocation,
+      locationResolved,
+    });
 
     if (!categories.length) {
       return {
@@ -353,6 +477,23 @@ export function nextAskVailoLocalStep(input: {
         originalQuestion: input.pending.originalQuestion,
         categories: [],
         distanceKm,
+        useGuestLocation: wantedGuestLocation,
+      };
+    }
+    if (
+      needsGuestLocationPrompt({
+        originalQuestion: input.pending.originalQuestion,
+        useGuestLocation: wantedGuestLocation,
+        hasGuestLocation: input.hasGuestLocation,
+        locationResolved,
+      })
+    ) {
+      return {
+        type: 'ask-location',
+        originalQuestion: input.pending.originalQuestion,
+        categories,
+        distanceKm,
+        useGuestLocation: true,
       };
     }
     if (distanceKm == null) {
@@ -361,6 +502,7 @@ export function nextAskVailoLocalStep(input: {
         originalQuestion: input.pending.originalQuestion,
         categories,
         distanceKm: null,
+        useGuestLocation: Boolean(wantedGuestLocation && input.hasGuestLocation),
       };
     }
     return {
@@ -368,6 +510,7 @@ export function nextAskVailoLocalStep(input: {
       originalQuestion: input.pending.originalQuestion,
       categories,
       distanceKm,
+      useGuestLocation: Boolean(wantedGuestLocation && input.hasGuestLocation),
     };
   }
 
@@ -381,6 +524,7 @@ export function nextAskVailoLocalStep(input: {
   const parsedDistance = parseAskVailoDistanceKm(text);
   const categories = inferred.length ? inferred : [];
   const distanceKm = parsedDistance;
+  const useGuestLocation = isAskVailoNearbyLocationQuestion(text);
 
   if (!categories.length) {
     return {
@@ -388,6 +532,23 @@ export function nextAskVailoLocalStep(input: {
       originalQuestion: text,
       categories: [],
       distanceKm,
+      useGuestLocation,
+    };
+  }
+  if (
+    needsGuestLocationPrompt({
+      originalQuestion: text,
+      useGuestLocation,
+      hasGuestLocation: input.hasGuestLocation,
+      locationResolved: input.locationResolved,
+    })
+  ) {
+    return {
+      type: 'ask-location',
+      originalQuestion: text,
+      categories,
+      distanceKm,
+      useGuestLocation: true,
     };
   }
   if (distanceKm == null) {
@@ -396,9 +557,16 @@ export function nextAskVailoLocalStep(input: {
       originalQuestion: text,
       categories,
       distanceKm: null,
+      useGuestLocation: Boolean(useGuestLocation && input.hasGuestLocation),
     };
   }
-  return { type: 'ready', originalQuestion: text, categories, distanceKm };
+  return {
+    type: 'ready',
+    originalQuestion: text,
+    categories,
+    distanceKm,
+    useGuestLocation: Boolean(useGuestLocation && input.hasGuestLocation),
+  };
 }
 
 function collectPlacesForCategory(
@@ -417,6 +585,7 @@ function collectPlacesForCategory(
     if (!place) return;
     const key = place.name.toLowerCase();
     if (seen.has(key)) return;
+    if (catalog.requirePlaceCoords && place.distanceKm == null) return;
     if (place.distanceKm != null && place.distanceKm > maxKm) return;
     seen.add(key);
     places.push({ ...place, category });
@@ -438,6 +607,8 @@ function collectPlacesForCategory(
         photoUrl: str(trail.photoUrl),
         googlePlaceId: '',
         googleMapsUrl: str(trail.allTrailsUrl),
+        latitude: coords?.lat ?? null,
+        longitude: coords?.lng ?? null,
       });
     }
   }
@@ -492,10 +663,12 @@ function matchesAnyCategory(
 
 function distanceFor(
   row: Record<string, unknown>,
-  start: { lat: number; lng: number } | null | undefined
+  catalog: AskVailoLocalCatalog
 ): number | null {
   const coords = extractCoords(row);
+  const start = catalog.startCoords;
   if (start && coords) return drivingKm(start.lat, start.lng, coords.lat, coords.lng);
+  if (catalog.requirePlaceCoords) return null;
   if (typeof row.distanceKm === 'number' && Number.isFinite(row.distanceKm)) return row.distanceKm;
   return null;
 }
@@ -514,7 +687,8 @@ function toPlace(
   const description = clip(
     localized(row, 'description', catalog.locale, catalog.primaryLocale, catalog.reviewedLocales)
   );
-  const distanceKm = distanceFor(row, catalog.startCoords);
+  const distanceKm = distanceFor(row, catalog);
+  const coords = extractCoords(row);
   return {
     id: str(row.id) || `${name}-${index}`,
     name,
@@ -524,6 +698,8 @@ function toPlace(
     photoUrl: str(row.photoUrl),
     googlePlaceId: str(row.googlePlaceId),
     googleMapsUrl: str(row.googleMapsUrl),
+    latitude: coords?.lat ?? null,
+    longitude: coords?.lng ?? null,
   };
 }
 
@@ -544,6 +720,16 @@ export function collectAskVailoLocalPlaces(
   return places;
 }
 
+export function collectAskVailoClosestPlaces(
+  categories: string[],
+  catalog: AskVailoLocalCatalog
+): AskVailoLocalPlace[] {
+  return collectAskVailoLocalPlaces(categories, 50_000, {
+    ...catalog,
+    requirePlaceCoords: true,
+  });
+}
+
 export function categoryLabelsForPrimaries(
   primaries: string[],
   options: CategoryMatchOption[]
@@ -552,4 +738,110 @@ export function categoryLabelsForPrimaries(
     .map((primary) => options.find((opt) => opt.primary === primary)?.label || primary)
     .filter(Boolean)
     .join(', ');
+}
+
+function excursionCategoryName(categories: string[] | undefined): string {
+  const raw =
+    (categories || []).find((value) => value && !isExcursionTourTypeCategory(value)) ||
+    (categories || [])[0] ||
+    'Experiences';
+  return excursionCategoryLabel(raw) || raw;
+}
+
+function excursionSearchBlob(listing: Record<string, unknown>, excursion: Record<string, unknown>): string {
+  const categories = Array.isArray(excursion.categories)
+    ? excursion.categories.map((value) => String(value || '')).join(' ')
+    : '';
+  return [
+    str(excursion.title),
+    str(excursion.subtitle),
+    str(excursion.description),
+    str(listing.providerName),
+    categories,
+    excursionCategoryName(Array.isArray(excursion.categories) ? excursion.categories.map(String) : []),
+  ]
+    .join(' ')
+    .toLowerCase();
+}
+
+export function collectAskVailoExcursions(
+  listings: unknown[],
+  question: string
+): AskVailoExcursionCard[] {
+  const cards: Array<AskVailoExcursionCard & { searchBlob: string }> = [];
+  const seen = new Set<string>();
+
+  for (const [index, raw] of listings.entries()) {
+    const listing = asRecord(raw);
+    const excursion = asRecord(listing?.excursion);
+    if (!listing || !excursion) continue;
+    const title = str(excursion.title);
+    if (!title) continue;
+    const providerId = str(listing.providerId);
+    const excursionId = str(excursion.id) || `${providerId}-${title}-${index}`;
+    const id = excursionId;
+    const listingKey = askVailoExcursionListingKey(providerId, str(excursion.id) || excursionId);
+    if (seen.has(id)) continue;
+    seen.add(id);
+
+    const duration = excursionDurationLabel(excursion as Pick<
+      Excursion,
+      'durationType' | 'durationMinutes' | 'durationLabel'
+    >);
+    const lowest = excursionLowestAdultPrice(
+      excursion as Pick<Excursion, 'seasonPrices' | 'pricingModel'>
+    );
+    const priceLabel =
+      lowest != null
+        ? formatExcursionPrice(lowest, str(excursion.currency) || 'EUR', {
+            from: excursion.showPriceFrom !== false,
+          })
+        : '';
+    const providerName = str(listing.providerName);
+    const subtitle = str(excursion.subtitle);
+    const durationText = duration !== '—' ? duration : '';
+    const detail = [
+      subtitle,
+      durationText && !subtitle.toLowerCase().includes(durationText.toLowerCase()) ? durationText : '',
+      providerName,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+    cards.push({
+      id,
+      providerId,
+      listingKey,
+      title,
+      detail,
+      category: excursionCategoryName(
+        Array.isArray(excursion.categories) ? excursion.categories.map((value) => String(value || '')) : []
+      ),
+      photoUrl: str(excursion.heroPhotoUrl),
+      priceLabel,
+      providerName,
+      searchBlob: excursionSearchBlob(listing, excursion),
+    });
+  }
+
+  const keywords = question
+    .toLowerCase()
+    .split(/[^a-z0-9]+/i)
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 3 && !EXCURSION_STOP_WORDS.has(token));
+
+  const matched = keywords.length
+    ? cards.filter((card) => keywords.some((keyword) => card.searchBlob.includes(keyword)))
+    : cards;
+
+  const selected = matched.length ? matched : cards;
+  const grouped = new Map<string, AskVailoExcursionCard[]>();
+  for (const card of selected) {
+    const list = grouped.get(card.category) || [];
+    if (list.length >= MAX_EXCURSIONS_PER_CATEGORY) continue;
+    const { searchBlob: _searchBlob, ...visible } = card;
+    list.push(visible);
+    grouped.set(card.category, list);
+  }
+  return [...grouped.values()].flat();
 }

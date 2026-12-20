@@ -25,6 +25,7 @@ type Props = {
   propertyCoords?: { lat: number; lng: number } | null;
   viewMapLabel?: string;
   goMapLabel?: string;
+  emptyMessage?: string;
 };
 
 function trailCardId(item: TrailPickItem, index: number): string {
@@ -254,6 +255,7 @@ export default function TrailPickCarousel({
   propertyCoords,
   viewMapLabel = 'View',
   goMapLabel = 'Go',
+  emptyMessage,
 }: Props) {
   const { locale } = useGuestLocale();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -308,7 +310,19 @@ export default function TrailPickCarousel({
     scrollRef.current?.scrollTo({ left: 0 });
   }, [categoryName, items.length]);
 
-  if (!items?.length) return null;
+  if (!items?.length) {
+    if (!emptyMessage) return null;
+    return (
+      <div className="mb-2 min-w-0 max-w-full">
+        <div className="mb-3">
+          <h4 className="font-semibold text-white text-base tracking-tight">{categoryName}</h4>
+        </div>
+        <p className="text-sm text-white/55 leading-relaxed rounded-2xl border border-white/10 bg-white/5 px-4 py-3 mb-3">
+          {emptyMessage}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="mb-2 min-w-0 max-w-full">

@@ -8,9 +8,7 @@ import {
 } from '../../lib/useLiveLikeLocalAreaOverlay';
 import { resolveSearchAreaContext } from '../../lib/searchAreaContext';
 import type { ListingAreaContext } from '../../lib/listingAreaContext';
-import { getGenerativeModel } from "firebase/ai";
-import { ai } from '../../lib/firebase';
-import { GUEST_CHAT_GEMINI_MODEL } from '../../lib/geminiModels';
+import { generateGuestLiveLikeLocalPlanCallable } from '../../lib/guestPortalCallables';
 import {
   resolveCustomLocation,
   enrichPlanWithMapLinks,
@@ -24,6 +22,7 @@ import {
   buildFlexiblePicksDbContext,
   buildFlexiblePicksPromptSection,
   buildWizardGemsOnlyPlan,
+  buildWizardTimelinePlan,
   collectUnverifiedMentionsFromPlan,
   effectiveMaxDistanceKm,
   maxPicksForRadius,
@@ -77,6 +76,7 @@ import {
 import { stripTrailingLocality } from '../../lib/placeNameUtils';
 import { guestUiTFormat, type GuestLocaleUiKey } from '../../lib/guestLocaleUi';
 import GuestLanguageMenu from '../../components/guest/GuestLanguageMenu';
+import type { AskVailoLocalHandoff } from '../../lib/guestAskVailoHandoff';
 import AiExpertCuratingLoader from '../../components/guest/AiExpertCuratingLoader';
 import VailoMark from '../../components/guest/VailoMark';
 import { serializePlanForAnalytics } from '../../lib/guestAnalytics';
@@ -158,6 +158,7 @@ interface AiExpertViewProps {
   setLocale: (next: GuestLocale) => void;
   localeOptions: GuestLocaleOption[];
   isMobileFramePreview?: boolean;
+  startHandoff?: AskVailoLocalHandoff | null;
 }
 
 interface Message {
@@ -171,7 +172,6 @@ interface Message {
 type Step = 'LOCATION' | 'CATEGORIES' | 'DISTANCE' | 'TIME' | 'DONE';
 type InteractionMode = 'wizard' | 'chat';
 
-const AI_EXPERT_GEMINI_MODEL = GUEST_CHAT_GEMINI_MODEL;
 const CONCIERGE_AI_TIMEOUT_MS = 45_000;
 
 /**
@@ -311,19 +311,18 @@ function mergeTrailCategoriesIntoPlan(
   plan: any,
   trailBlocks: Array<{ categoryName: string; isTrails: true; items: unknown[] }>
 ) {
-  const withItems = trailBlocks.filter((c) => c.items.length > 0);
-  if (!withItems.length) return plan;
+  if (!trailBlocks.length) return plan;
 
   if (plan?.type === 'picks') {
     const existing = Array.isArray(plan.categories) ? plan.categories : [];
     const filtered = existing.filter(
       (c: { categoryName?: string }) => !isHikingTrailsCategory(String(c.categoryName || ''))
     );
-    return { ...plan, categories: [...withItems, ...filtered] };
+    return { ...plan, categories: [...trailBlocks, ...filtered] };
   }
 
   if (plan?.type === 'timeline') {
-    return { ...plan, trailCategories: withItems };
+    return { ...plan, trailCategories: trailBlocks };
   }
 
   return plan;
@@ -481,6 +480,7 @@ export default function AiExpertView({
   setLocale,
   localeOptions,
   isMobileFramePreview = false,
+  startHandoff = null,
 }: AiExpertViewProps) {
   const { track } = useGuestAnalytics();
   const { t } = useGuestLocale();
@@ -1277,6 +1277,8 @@ export default function AiExpertView({
           context: chatContext,
           history: priorHistory,
           userMessage: userText,
+          propertyId: String(property?.id || '').trim(),
+          typeId: String(typeId || '').trim(),
         }),
         new Promise<never>((_, reject) => {
           window.setTimeout(
@@ -1312,7 +1314,11 @@ export default function AiExpertView({
           text: processed.replyText,
           curatedPicks:
             curatedItems.length > 0
-              ? { categoryName: processed.categoryName, items: curatedItems }
+              ? {
+                  categoryName: processed.categoryName,
+                  items: curatedItems,
+                  groups: processed.categoryGroups,
+                }
               : undefined,
           textOnlyAppend: formatTextOnlyRecommendations(processed.textOnly) || undefined,
         },
@@ -1327,17 +1333,19 @@ export default function AiExpertView({
       }
 
       if (curatedItems.length > 0) {
+        const groups =
+          processed.categoryGroups.length > 0
+            ? processed.categoryGroups
+            : [{ categoryName: processed.categoryName, items: curatedItems }];
         const miniPlan = {
           type: 'picks',
-          categories: [
-            {
-              categoryName: processed.categoryName,
-              items: curatedItems.map((item) => ({
-                ...item,
-                title: item.title,
-              })),
-            },
-          ],
+          categories: groups.map((group) => ({
+            categoryName: group.categoryName,
+            items: group.items.map((item) => ({
+              ...item,
+              title: item.title,
+            })),
+          })),
         };
         void enrichPhotosAndMapLinks(
           miniPlan,
@@ -1349,10 +1357,18 @@ export default function AiExpertView({
           searchAnchor.coords
         )
           .then((enriched) => {
-            const enrichedItems = finalizeConciergeCuratedItems(
-              enriched?.categories?.[0]?.items ?? [],
-              searchAnchor.coords,
-              searchAnchor.radiusKm
+            const enrichedGroups = (enriched?.categories ?? []).map(
+              (category: { categoryName?: string; items?: unknown[] }) => ({
+                categoryName: String(category.categoryName || processed.categoryName),
+                items: finalizeConciergeCuratedItems(
+                  (category.items ?? []) as typeof curatedItems,
+                  searchAnchor.coords,
+                  searchAnchor.radiusKm
+                ),
+              })
+            ).filter((group: { items: unknown[] }) => group.items.length > 0);
+            const enrichedItems = enrichedGroups.flatMap(
+              (group: { items: typeof curatedItems }) => group.items
             );
             if (enrichedItems.length === 0) return;
             setConciergeMessages((prev) =>
@@ -1363,6 +1379,7 @@ export default function AiExpertView({
                       curatedPicks: {
                         ...msg.curatedPicks,
                         items: enrichedItems,
+                        groups: enrichedGroups,
                       },
                     }
                   : msg
@@ -1383,7 +1400,9 @@ export default function AiExpertView({
       logConciergeChatMessage,
       preferences.location,
       preferences.locationFullName,
+      property?.id,
       richLocationName,
+      typeId,
     ]
   );
 
@@ -1843,7 +1862,7 @@ export default function AiExpertView({
       const trailsOnlySelection = hikingCategories.length > 0 && nonHikingCategories.length === 0;
 
       if (trailsOnlySelection) {
-        const categories = trailCategoryBlocks.filter((c) => c.items.length > 0);
+        const categories = trailCategoryBlocks;
         if (categories.length === 0) {
           const aiText = t('aiExpertNoTrailsInRange');
           logWizardMessage({ role: 'ai', type: 'text', text: aiText }, 'TIME');
@@ -1882,7 +1901,7 @@ export default function AiExpertView({
 
       const isFlexiblePicks = !timeFrameStr;
 
-      /** Wizard browse: instant local-gem cards; AI runs silently for discovered-places enrichment. */
+      /** Wizard browse: instant curated cards; AI runs silently for discovered-places enrichment. */
       if (isFlexiblePicks) {
         const recentlyShown = getRecentlyShownKeys();
         const gemsPlan = buildWizardGemsOnlyPlan({
@@ -1890,10 +1909,13 @@ export default function AiExpertView({
           maxKm: distanceLimitNum,
           startCoords,
           gems: mergedGems,
+          features: mergedFeatures,
+          discoveredPlaces: verifiedDiscoveredPlaces,
           recentlyShown,
           catalogDocs: categoryCatalogDocs,
           primaryLocale: contentSettings.primaryLocale,
           guestLocale: locale,
+          knowledgeByPrimary: categoryKnowledgeByPrimary,
           resolveCategoryLabel: resolveCategoryDisplayLabel,
         });
 
@@ -1908,12 +1930,7 @@ export default function AiExpertView({
           stripExcludedCategoriesFromPlan(initialPlan, excludedLiveLikeLocalPrimaries) ??
           initialPlan;
 
-        const categoriesWithContent = (initialPlan.categories || []).filter(
-          (c: { items?: unknown[]; isTrails?: boolean }) =>
-            c.isTrails || (Array.isArray(c.items) && c.items.length > 0)
-        );
-
-        if (categoriesWithContent.length === 0) {
+        if (!Array.isArray(initialPlan.categories) || initialPlan.categories.length === 0) {
           const aiText = t('aiExpertErrorPlan');
           logWizardMessage({ role: 'ai', type: 'text', text: aiText }, 'TIME');
           setMessages((prev) => [
@@ -1923,8 +1940,6 @@ export default function AiExpertView({
           setIsThinking(false);
           return;
         }
-
-        initialPlan = { ...initialPlan, categories: categoriesWithContent };
 
         const planMessageId = `${Date.now()}-plan`;
         const planMessage: Message = {
@@ -2002,7 +2017,27 @@ export default function AiExpertView({
       }
 
       const recentlyShown = getRecentlyShownKeys();
-      const filteredDatabase = getFilteredDbSummary(distanceLimitNum, startCoords, recentlyShown);
+      const catalogTimeline = timeFrameStr
+        ? buildWizardTimelinePlan({
+            categories: nonHikingCategories,
+            maxKm: distanceLimitNum,
+            startCoords,
+            gems: mergedGems,
+            features: mergedFeatures,
+            discoveredPlaces: verifiedDiscoveredPlaces,
+            recentlyShown,
+            catalogDocs: categoryCatalogDocs,
+            primaryLocale: contentSettings.primaryLocale,
+            guestLocale: locale,
+            knowledgeByPrimary: categoryKnowledgeByPrimary,
+            resolveCategoryLabel: resolveCategoryDisplayLabel,
+            durationHours: tripDurationHours ?? 6,
+          })
+        : null;
+
+      let parsedData: any =
+        catalogTimeline && catalogTimeline.plan.length > 0 ? catalogTimeline : null;
+
       const aiCategories =
         nonHikingCategories.length > 0 ? nonHikingCategories : liveLikeLocalCategories;
 
@@ -2023,16 +2058,16 @@ export default function AiExpertView({
           )
         : null;
 
-      const hardCapKm = effectiveMaxDistanceKm(distanceLimitNum);
-
-      // Honour an explicit "10 best" style request; otherwise the radius default.
       const requestedCount =
         options?.requestedCount && options.requestedCount > 0
           ? Math.min(options.requestedCount, 10)
           : undefined;
       const displayMax = requestedCount ?? maxPicksForRadius(distanceLimitNum);
-      // Over-generate enough candidates to survive verification and fill the cap.
       const poolSize = Math.min(Math.max(aiCandidatePoolSize(), displayMax * 2), 24);
+
+      if (!parsedData) {
+      const filteredDatabase = getFilteredDbSummary(distanceLimitNum, startCoords, recentlyShown);
+      const hardCapKm = effectiveMaxDistanceKm(distanceLimitNum);
 
       const systemInstruction = `You are Vailo, an elite local concierge for this specific region. Reply only with a valid JSON object (no markdown, no prose outside JSON).
 
@@ -2125,24 +2160,23 @@ Return JSON with this schema:
 Return up to ${poolSize} AI candidates per category (source: "ai") plus database picks from the pools. After Google verification guests see the best ${displayMax} per category. Official Google Maps titles only. Treat anywhere within ${distanceLimitNum}km as equally valid; extended range uses beyondRadius: true. No duplicates. Order BEST-FIRST (most worth visiting), not by distance — we re-sort by distance for display.`;
       }
 
-      const model = getGenerativeModel(ai, {
-        model: AI_EXPERT_GEMINI_MODEL,
-        systemInstruction: { role: 'system', parts: [{ text: systemInstruction }] },
-        generationConfig: {
-          responseMimeType: 'application/json',
-          temperature: 0.7,
-          // Large picks responses (many categories × candidates) need room.
-          maxOutputTokens: 16384,
-          thinkingConfig: { thinkingBudget: 0 },
-        },
+      const propertyId = String(property?.id || '').trim();
+      if (!propertyId || !typeId) {
+        throw new Error('Missing property context for Live like a local plan generation.');
+      }
+
+      const result = await generateGuestLiveLikeLocalPlanCallable({
+        propertyId,
+        typeId,
+        systemInstruction,
+        prompt: promptText,
       });
+      const rawText = String(result.text || '');
 
-      const result = await model.generateContent(promptText);
-      const rawText = result.response.text();
-
-      const parsedData: any = parseAiJson(rawText);
+      parsedData = parseAiJson(rawText);
       if (!parsedData) {
         throw new Error('AI did not return a recognizable JSON object.');
+      }
       }
 
       const mapAreaHint = getGeographicAreaHint() || startLocationName || planPreferences.location;
@@ -2310,6 +2344,8 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
       logWizardMessage({ role: 'ai', type: 'text', text: aiText }, 'TIME');
       setMessages(prev => [...prev, { id: Date.now().toString(), role: 'ai', type: 'text', text: aiText }]);
       setIsThinking(false);
+      setChatEnabled(true);
+      setInteractionMode('chat');
     } finally {
       setThinkingLabel('aiExpertThinking');
     }
@@ -2345,6 +2381,97 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
     }
   };
 
+  const handoffStartedRef = useRef(false);
+  const [handoffPlanPrefs, setHandoffPlanPrefs] = useState<typeof preferences | null>(null);
+  const handoffPlanStartedRef = useRef(false);
+
+  useEffect(() => {
+    if (!startHandoff?.categories.length || handoffStartedRef.current) return;
+    if (!propertyCoords || categoriesLoading) return;
+    handoffStartedRef.current = true;
+
+    void (async () => {
+      engageWizard();
+      setIsThinking(true);
+      setThinkingLabel('aiExpertVerifyingLocation');
+      try {
+        const nearProperty = startHandoff.nearProperty !== false;
+        const coords = startHandoff.locationCoords || propertyCoords;
+        const locationLabel = nearProperty
+          ? getNearPropertyLabel()
+          : startHandoff.locationLabel?.trim() || 'Your location';
+        const locationFullName = nearProperty ? '' : locationLabel;
+        locationCoordsRef.current = coords;
+        locationFullNameRef.current = locationFullName;
+
+        if (nearProperty) {
+          await syncSearchAreaForPlace(
+            {
+              lat: coords.lat,
+              lng: coords.lng,
+              displayName: locationLabel,
+              label: locationLabel,
+            },
+            locationLabel,
+            true
+          );
+        } else {
+          await syncSearchAreaForPlace(
+            {
+              lat: coords.lat,
+              lng: coords.lng,
+              displayName: locationLabel,
+              label: locationLabel,
+            },
+            locationLabel,
+            false
+          );
+        }
+
+        const distance =
+          startHandoff.distanceKm != null && Number.isFinite(startHandoff.distanceKm)
+            ? `${startHandoff.distanceKm}km`
+            : '29km';
+        const nextPrefs = {
+          location: locationLabel,
+          locationCoords: coords,
+          locationFullName,
+          categories: startHandoff.categories,
+          distance,
+          timeFrame: 'flexible',
+        };
+        setPreferences(nextPrefs);
+        setHandoffPlanPrefs(nextPrefs);
+      } catch (error) {
+        console.error('Ask Vailo Live like a local handoff failed:', error);
+        handoffStartedRef.current = false;
+        setIsThinking(false);
+        setThinkingLabel('aiExpertThinking');
+      }
+    })();
+  }, [
+    startHandoff,
+    propertyCoords,
+    categoriesLoading,
+    engageWizard,
+    syncSearchAreaForPlace,
+  ]);
+
+  useEffect(() => {
+    if (!handoffPlanPrefs || handoffPlanStartedRef.current) return;
+    if (categoriesLoading) return;
+    handoffPlanStartedRef.current = true;
+    setStep('DONE');
+    void (async () => {
+      try {
+        await runPlanGeneration('', handoffPlanPrefs);
+      } finally {
+        setHandoffPlanPrefs(null);
+        setIsThinking(false);
+        setThinkingLabel('aiExpertThinking');
+      }
+    })();
+  }, [handoffPlanPrefs, categoriesLoading, mergedGems, mergedFeatures, verifiedDiscoveredPlaces]);
 
   useLayoutEffect(() => {
     resizeChatTextarea();
@@ -2445,14 +2572,13 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
     } catch (err) {
       console.error('concierge chat error:', err);
       setConciergeMessages((prev) => [
-        ...prev.slice(0, -1),
+        ...prev,
         {
           id: `err-${Date.now()}`,
           role: 'model',
           text: t('aiExpertErrorConnect'),
         },
       ]);
-      setChatInput(userText);
     } finally {
       setConciergeSending(false);
     }
@@ -2609,6 +2735,9 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                     propertyCoords={propertyCoords}
                     viewMapLabel={t('aiExpertView')}
                     goMapLabel={t('aiExpertGo')}
+                    emptyMessage={
+                      !(cat.items?.length) ? t('aiExpertNoTrailsInRange') : undefined
+                    }
                   />
                 ))}
               </div>
@@ -2733,6 +2862,9 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                       propertyCoords={propertyCoords}
                       viewMapLabel={t('aiExpertView')}
                       goMapLabel={t('aiExpertGo')}
+                      emptyMessage={
+                        !(cat.items?.length) ? t('aiExpertNoTrailsInRange') : undefined
+                      }
                     />
                   ) : (
                     <CategoryPickCarousel
@@ -2751,10 +2883,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                           : undefined
                       }
                       emptyMessage={
-                        !(cat.items?.length) &&
-                        getCategoryKnowledgeMode(
-                          categoryKnowledgeByPrimary[cat.categoryName] || ''
-                        ) !== 'areas'
+                        !(cat.items?.length)
                           ? tf('aiExpertNoPicksInRange', { category: cat.categoryName })
                           : undefined
                       }
@@ -2945,16 +3074,22 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                 ) : null}
 
                 {msg.curatedPicks && msg.curatedPicks.items.length > 0 && (
-                  <div className="mb-4 pl-0 sm:pl-10">
-                    <CategoryPickCarousel
-                      categoryName={msg.curatedPicks.categoryName}
-                      items={msg.curatedPicks.items}
-                      mapAreaHint={mapAreaHint}
-                      propertyId={property?.id}
-                      typeId={typeId}
-                      viewMapLabel={t('aiExpertView')}
-                      goMapLabel={t('aiExpertGo')}
-                    />
+                  <div className="mb-4 pl-0 sm:pl-10 space-y-6">
+                    {(msg.curatedPicks.groups?.length
+                      ? msg.curatedPicks.groups
+                      : [{ categoryName: msg.curatedPicks.categoryName, items: msg.curatedPicks.items }]
+                    ).map((group) => (
+                      <CategoryPickCarousel
+                        key={`${msg.id}-${group.categoryName}`}
+                        categoryName={group.categoryName}
+                        items={group.items}
+                        mapAreaHint={mapAreaHint}
+                        propertyId={property?.id}
+                        typeId={typeId}
+                        viewMapLabel={t('aiExpertView')}
+                        goMapLabel={t('aiExpertGo')}
+                      />
+                    ))}
                   </div>
                 )}
 

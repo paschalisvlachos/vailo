@@ -1,8 +1,8 @@
-import { getGenerativeModel, type Content } from 'firebase/ai';
-import { ai } from './firebase';
 import { guestAiLanguageBlock } from './guestAiLanguage';
 import type { ConciergeRecommendation, ConciergeStructuredReply } from './conciergeRecommendations';
 import { GUEST_CHAT_GEMINI_MODEL } from './geminiModels';
+import { askGuestPropertyAssistantCallable } from './guestPortalCallables';
+import { stripAskVailoMarkdown } from './guestAskVailoFormat';
 
 export const CONCIERGE_CHAT_MODEL = GUEST_CHAT_GEMINI_MODEL;
 
@@ -13,6 +13,10 @@ export type ConciergeChatMessage = {
   curatedPicks?: {
     categoryName: string;
     items: import('./conciergeRecommendations').ConciergePickItem[];
+    groups?: Array<{
+      categoryName: string;
+      items: import('./conciergeRecommendations').ConciergePickItem[];
+    }>;
   };
   textOnlyAppend?: string;
 };
@@ -117,7 +121,12 @@ Rules:
 - phase "discovery": ask ONE question in replyText; recommendations MUST be [].
 - phase "recommendations": replyText is a brief intro only (1–3 sentences) — do NOT repeat full descriptions of each place in replyText; put each place in recommendations[] instead.
 - recommendations[] entries: { "title": "Official place name", "description": "2–3 sentences why locals go", "category": "Beaches" }
-- Complete ALL recommendations — never truncate mid-list.`;
+- Complete ALL recommendations — never truncate mid-list.
+- Do not use markdown asterisks or other markup in replyText, titles, or descriptions.`;
+}
+
+function stripGuestMarkup(text: string): string {
+  return stripAskVailoMarkdown(String(text || ''));
 }
 
 function tryParseJson(raw: string): Record<string, unknown> | null {
@@ -192,32 +201,48 @@ function normalizeRecommendations(raw: unknown): ConciergeRecommendation[] {
     .map((entry) => {
       if (!entry || typeof entry !== 'object') return null;
       const row = entry as Record<string, unknown>;
-      const title = String(row.title || row.name || '').trim();
-      const description = String(row.description || '').trim();
-      const category = String(row.category || '').trim() || undefined;
+      const title = stripGuestMarkup(String(row.title || row.name || ''));
+      const description = stripGuestMarkup(String(row.description || ''));
+      const category = stripGuestMarkup(String(row.category || '')) || undefined;
       if (!title) return null;
       return { title, description, category };
     })
     .filter(Boolean) as ConciergeRecommendation[];
 }
 
+function looksLikeJsonPayload(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.startsWith('{') || trimmed.startsWith('[');
+}
+
 export function parseConciergeStructuredReply(raw: string): ConciergeStructuredReply {
   const parsed = parseConciergeJson(raw);
   if (!parsed) {
-    return { phase: 'discovery', replyText: raw.trim(), recommendations: [] };
+    return {
+      phase: 'discovery',
+      replyText: stripGuestMarkup(raw),
+      recommendations: [],
+    };
   }
 
   const phase = parsed.phase === 'recommendations' ? 'recommendations' : 'discovery';
-  const replyText = String(parsed.replyText || parsed.message || parsed.text || '').trim();
+  const replyText = stripGuestMarkup(
+    String(parsed.replyText || parsed.message || parsed.text || '')
+  );
   const recommendations = normalizeRecommendations(parsed.recommendations);
 
   if (!replyText && recommendations.length === 0) {
-    return { phase: 'discovery', replyText: raw.trim(), recommendations: [] };
+    const fallback = stripGuestMarkup(raw);
+    return {
+      phase: 'discovery',
+      replyText: looksLikeJsonPayload(fallback) ? '' : fallback,
+      recommendations: [],
+    };
   }
 
   return {
     phase: recommendations.length > 0 ? 'recommendations' : phase,
-    replyText: replyText || raw.trim(),
+    replyText,
     recommendations,
   };
 }
@@ -234,16 +259,19 @@ function modelMessageForHistory(msg: ConciergeChatMessage): string {
   return parts.join('\n\n');
 }
 
-function toGeminiHistory(messages: ConciergeChatMessage[]): Content[] {
-  return messages.map((msg) => ({
+function toChatContents(messages: ConciergeChatMessage[], userMessage: string) {
+  const history = messages.map((msg) => ({
     role: msg.role === 'model' ? ('model' as const) : ('user' as const),
     parts: [
       {
-        text:
-          msg.role === 'model' ? modelMessageForHistory(msg) : msg.text || '',
+        text: msg.role === 'model' ? modelMessageForHistory(msg) : msg.text || '',
       },
     ],
   }));
+  return [
+    ...history,
+    { role: 'user' as const, parts: [{ text: userMessage.trim() }] },
+  ];
 }
 
 export async function sendConciergeChatMessage(params: {
@@ -251,23 +279,22 @@ export async function sendConciergeChatMessage(params: {
   context: ConciergeChatContext;
   history: ConciergeChatMessage[];
   userMessage: string;
+  propertyId: string;
+  typeId: string;
 }): Promise<ConciergeStructuredReply> {
-  const { locale, context, history, userMessage } = params;
+  const { locale, context, history, userMessage, propertyId, typeId } = params;
+  if (!propertyId.trim() || !typeId.trim()) {
+    throw new Error('Missing property context for Live like a local chat.');
+  }
   const systemInstruction = buildConciergeSystemPrompt(locale, context);
-
-  const model = getGenerativeModel(ai, {
-    model: CONCIERGE_CHAT_MODEL,
-    systemInstruction: { role: 'system', parts: [{ text: systemInstruction }] },
-    generationConfig: {
-      temperature: 0.65,
-      maxOutputTokens: 8192,
-      responseMimeType: 'application/json',
-    },
+  const contents = toChatContents(history, userMessage);
+  const result = await askGuestPropertyAssistantCallable({
+    propertyId,
+    typeId,
+    systemInstruction,
+    contents,
   });
-
-  const chat = model.startChat({ history: toGeminiHistory(history) });
-  const result = await chat.sendMessage(userMessage.trim());
-  const raw = (result.response.text() || '').trim();
+  const raw = String(result.text || '').trim();
   if (!raw) {
     throw new Error('Empty concierge response');
   }

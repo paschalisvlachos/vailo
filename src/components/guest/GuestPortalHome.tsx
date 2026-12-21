@@ -345,7 +345,7 @@ export default function GuestPortalHome(props: Props) {
       </section>
 
       <div className={`mx-auto relative z-20 flex flex-col gap-3 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] ${column} ${contentPadding}`}>
-        <div className="grid grid-cols-2 gap-3 items-stretch">
+        <div className="grid grid-cols-2 gap-3 items-stretch [&>*]:min-w-0">
           {showCheckInPromo && (
             <CheckInPromoCard
               title={t('checkInHomeTitle')}
@@ -407,18 +407,14 @@ export default function GuestPortalHome(props: Props) {
           <p className="text-[12px] font-semibold uppercase tracking-[0.22em] text-[#C4A574] mb-3">
             Your stay
           </p>
-          <div
-            className={`grid gap-3 ${
-              wifiName && checkoutWindow ? 'grid-cols-2' : 'grid-cols-1'
-            }`}
-          >
+          <div className="grid grid-cols-1 gap-3">
             {wifiName && (
               <div className="min-h-[80px] rounded-[0.9rem] border border-[#EEEAE3] bg-white px-2.5 py-2.5 flex items-center gap-2.5 shadow-[0_8px_22px_-15px_rgba(10,47,50,0.28)]">
                 <span className="h-10 w-10 rounded-full bg-[#F1EDE5] text-[#0A3330] flex items-center justify-center shrink-0">
                   <Wifi size={18} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-semibold text-[#0A2F32] leading-tight">Wi-Fi</p>
+                  <p className="text-[14px] font-semibold text-[#0A2F32] leading-tight whitespace-nowrap">Wi-Fi</p>
                   <p className="text-[12px] text-[#5F5B54] truncate mt-0.5">{wifiName}</p>
                   {wifiPassword && (
                     <p className="text-[12px] tracking-[0.18em] text-[#0A2F32] truncate mt-0.5">
@@ -454,7 +450,7 @@ export default function GuestPortalHome(props: Props) {
                   <Clock size={18} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-[14px] font-semibold text-[#0A2F32] leading-tight">Check-out</p>
+                  <p className="text-[14px] font-semibold text-[#0A2F32] leading-tight whitespace-nowrap">Check-out</p>
                   <p className="text-[12px] text-[#0A2F32] truncate mt-1">
                     {checkoutWindow}
                   </p>
@@ -646,7 +642,7 @@ function CheckInPromoCard({
     <button
       type="button"
       onClick={onClick}
-      className="relative isolate h-full min-h-[168px] overflow-hidden rounded-[0.7rem] border border-[#C5A059]/45 bg-[#004845] px-2.5 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
+      className="relative isolate h-full w-full min-h-[168px] min-w-0 overflow-hidden rounded-[0.7rem] border border-[#C5A059]/45 bg-[#004845] px-2.5 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
     >
       {photoUrl ? (
         <img
@@ -674,14 +670,14 @@ function CheckInPromoCard({
           </span>
         </span>
         <span className="mt-3 flex w-full items-center justify-center rounded-lg bg-[#E7C46F] px-1.5 py-2.5 text-center text-[11px] font-medium leading-tight text-[#0A2F32]">
-          <span>{cta}</span>
+          <span>{cta.replace(/-/g, '\u2011')}</span>
           <ChevronRight size={12} className="ml-0.5 shrink-0" />
         </span>
-        <span className="mt-2.5 text-[11px] leading-snug text-white/75">{unlock}</span>
+        <span className="mt-2.5 text-[11px] leading-snug text-white/75">{unlock.replace(/-/g, '\u2011')}</span>
         <span className="mt-auto border-t border-white/10 pt-1.5">
           <span className="inline-flex items-start gap-1 text-[10px] font-medium leading-snug tracking-wide text-white/50">
             <Shield size={11} className="mt-px shrink-0 text-[#7FC3BD]" />
-            <span>{trust}</span>
+            <span>{trust.replace(/-/g, '\u2011')}</span>
           </span>
         </span>
       </span>
@@ -708,7 +704,7 @@ function DestinationCard({
     <button
       type="button"
       onClick={onClick}
-      className="relative h-full min-h-[168px] aspect-[1.31/1] rounded-[0.7rem] overflow-hidden border border-white/60 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
+      className="relative h-full w-full min-h-[168px] min-w-0 rounded-[0.7rem] overflow-hidden border border-white/60 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
     >
       {photoUrl ? (
         <img src={photoUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
@@ -730,11 +726,11 @@ function DestinationCard({
           {icon}
         </span>
       ) : null}
-      <span className="absolute top-3 left-3 right-11 drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-        <span className="block font-luxury text-white text-[clamp(18px,4.08vw,20.4px)] leading-tight [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
+      <span className="absolute top-3 left-3 right-3 drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
+        <span className="block font-luxury text-white text-[clamp(16px,4.4vw,20.4px)] leading-tight break-words [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
           {title}
         </span>
-        <span className="mt-0.5 line-clamp-2 text-white/92 text-[clamp(13.2px,2.64vw,15px)] leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
+        <span className="mt-0.5 line-clamp-3 text-white/92 text-[clamp(12px,3.1vw,15px)] leading-snug break-words [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
           {subtitle}
         </span>
         {detail ? (

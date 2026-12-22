@@ -374,9 +374,7 @@ function registerResendInbox({ firestore, logger, firebaseExports }) {
       region: "us-central1",
       secrets: [resendApiKey],
       enforceAppCheck: false,
-      // Keep warm — after billing outages these secret-backed callables often
-      // return Cloud Run 503 on cold start until a full redeploy.
-      minInstances: 1,
+      minInstances: 0,
     },
     async (request) => {
       await requirePlatformAdmin(request, firestore);
@@ -530,7 +528,7 @@ function registerResendInbox({ firestore, logger, firebaseExports }) {
       region: "us-central1",
       secrets: [resendApiKey],
       enforceAppCheck: false,
-      minInstances: 1,
+      minInstances: 0,
     },
     async (request) => {
       try {

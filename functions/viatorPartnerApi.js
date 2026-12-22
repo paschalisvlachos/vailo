@@ -134,7 +134,7 @@ function registerViatorPartnerApi({ firebaseExports }) {
       timeoutSeconds: 60,
       memory: "256MiB",
       enforceAppCheck: false,
-      minInstances: 1,
+      minInstances: 0,
     },
     async (request) => {
       const data = request.data || {};
@@ -222,7 +222,7 @@ function registerViatorPartnerApi({ firebaseExports }) {
   /** Destination taxonomy for admin area mapping (cache client-side). */
   firebaseExports.viatorListDestinations = onCall(
     {
-      minInstances: 1,
+      minInstances: 0,
       timeoutSeconds: 120,
       memory: "512MiB",
       enforceAppCheck: false,

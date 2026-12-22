@@ -31,6 +31,7 @@ import { signOut } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import { useNewDiscoveredPlacesCount } from '../../hooks/useNewDiscoveredPlacesCount';
 import { useAdminInboxUnreadCount } from '../../hooks/useAdminInboxUnreadCount';
+import { useBillingAlertCount } from '../../hooks/useBillingAlertCount';
 import { useAdminSession } from '../../context/AdminSessionContext';
 import { scopeFromRoute, scopeKey, isExcursionProvider, isAgent, isOwner, formatOwnerRoleLabel } from '../../lib/adminAccess';
 import ArrangeAndBookSidebarNav from './ArrangeAndBookSidebarNav';
@@ -60,6 +61,7 @@ type NavItemDef = {
   help: string;
   badgeOnArea?: boolean;
   badgeOnMailbox?: boolean;
+  badgeOnBilling?: boolean;
 };
 
 const NAV_SECTIONS: { id: string; label: string; items: NavItemDef[] }[] = [
@@ -102,7 +104,8 @@ const NAV_SECTIONS: { id: string; label: string; items: NavItemDef[] }[] = [
         icon: CreditCard,
         label: 'Billing & Usage',
         to: adminPath('/billing'),
-        help: 'Review plans, usage meters, and billing-related activity for the platform.',
+        help: 'Review monthly Google Cloud costs by service and billing alerts.',
+        badgeOnBilling: true,
       },
       {
         icon: Receipt,
@@ -179,6 +182,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
     selectAgency,
   } = useAdminSession();
   const mailboxUnreadCount = useAdminInboxUnreadCount(isPlatformAdmin);
+  const billingAlertCount = useBillingAlertCount(isPlatformAdmin);
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -480,7 +484,8 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       ? String(portfolioProperties[0]?.propertyName || '').trim() || null
       : null);
 
-  const notificationCount = (isPlatformAdmin ? mailboxUnreadCount : 0) + newDiscoveredCount;
+  const notificationCount =
+    (isPlatformAdmin ? mailboxUnreadCount + billingAlertCount : 0) + newDiscoveredCount;
 
   const sidebarNav = (
     <nav className="flex-1 overflow-y-auto py-2">
@@ -522,9 +527,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
                 badge={
                   'badgeOnMailbox' in item && item.badgeOnMailbox
                     ? mailboxUnreadCount
-                    : 'badgeOnArea' in item && item.badgeOnArea
-                      ? newDiscoveredCount
-                      : 0
+                    : 'badgeOnBilling' in item && item.badgeOnBilling
+                      ? billingAlertCount
+                      : 'badgeOnArea' in item && item.badgeOnArea
+                        ? newDiscoveredCount
+                        : 0
                 }
                 onNavigate={() => setMobileOpen(false)}
               />

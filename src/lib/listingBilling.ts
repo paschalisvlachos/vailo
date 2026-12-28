@@ -33,6 +33,16 @@ export function parsePaidBillableSlots(value: unknown): number {
   return parseFreeListings(value);
 }
 
+/** Paid listings currently used vs prepaid billable slots purchased. */
+export function paidSlotsUsageLabel(
+  paidListings: unknown,
+  paidBillableSlotsRaw: unknown
+): { used: number; purchased: number } {
+  const used = Math.max(0, Math.floor(Number(paidListings) || 0));
+  const purchased = parsePaidBillableSlots(paidBillableSlotsRaw);
+  return { used, purchased };
+}
+
 export function parseListingBillingStatus(value: unknown): ListingBillingStatus | null {
   const raw = String(value || '').trim().toLowerCase();
   if (raw === 'free_forever' || raw === 'free') return 'free_forever';

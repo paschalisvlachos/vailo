@@ -5291,6 +5291,10 @@ export function BuyPlanPage() {
   const checkoutRef = useRef<HTMLDivElement | null>(null);
 
   const purchaseResult = searchParams.get('purchase');
+  const purchaseId = String(searchParams.get('id') || '').trim();
+  const [purchaseConfirm, setPurchaseConfirm] = useState<'idle' | 'working' | 'ready' | 'error'>(
+    'idle'
+  );
 
   const selectedPlan = useMemo(
     () => PLANS.find((p) => p.id === selectedPlanId) ?? null,
@@ -5334,6 +5338,30 @@ export function BuyPlanPage() {
     checkoutRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [showCheckout]);
 
+  useEffect(() => {
+    if (purchaseResult !== 'success' || !purchaseId) return;
+    let cancelled = false;
+    setPurchaseConfirm('working');
+    void (async () => {
+      try {
+        const res = await fetch(websiteApiUrl('/api/plan-confirm'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ purchaseId }),
+        });
+        const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
+        if (!cancelled) {
+          setPurchaseConfirm(res.ok && body.ok === true ? 'ready' : 'error');
+        }
+      } catch {
+        if (!cancelled) setPurchaseConfirm('error');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [purchaseId, purchaseResult]);
+
   return (
     <section className="pb-20 pt-36 sm:pb-28 sm:pt-44">
       <Container>
@@ -5343,10 +5371,16 @@ export function BuyPlanPage() {
               <Check className="h-7 w-7" strokeWidth={2.5} aria-hidden />
             </span>
             <h2 className="mt-5 font-luxury text-2xl font-medium text-vailo-dark sm:text-3xl">
-              Payment received — your Admin is ready.
+              {purchaseConfirm === 'working'
+                ? 'Payment received — activating your Admin…'
+                : purchaseConfirm === 'error'
+                  ? 'Payment received — we are still activating your Admin.'
+                  : 'Payment received — your Admin is ready.'}
             </h2>
             <p className="mx-auto mt-3 max-w-lg text-sm leading-relaxed text-vailo-dark/60 sm:text-base">
-              Sign in with the email and password you chose at checkout to manage your properties.
+              {purchaseConfirm === 'error'
+                ? 'If sign-in is not ready yet, wait a minute and refresh. Contact us if it still fails.'
+                : 'Sign in with the email and password you chose at checkout to manage your properties.'}
             </p>
             <a
               href="/admin"

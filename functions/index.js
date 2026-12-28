@@ -61,8 +61,6 @@ const {
 const {
   normalizeUsageCaller,
   recordPlacesApiCall,
-  breakdownFromUsageDoc,
-  MAGIC_FILL_LEGACY_UNIT,
 } = require("./placesApiUsage");
 const { pointInPolygon, parseBoundaryRing } = require("./areaRadarGeo");
 const { getAllTrailsTrailDetailsHandler } = require("./allTrailsTrailDetails");
@@ -76,6 +74,12 @@ const {
   placePhotoStoragePath,
   ensureStoredPlacePhoto,
 } = require("./placePhotoMirror");
+const {
+  registerBillingReport,
+  queryMonthReport,
+  parseMonthKey,
+  currentMonthKey,
+} = require("./billingReport");
 
 const GENERIC_SUFFIXES = [
   "restaurant",
@@ -2514,153 +2518,59 @@ exports.findNearestEssentialPlaces = onCall(
   }
 );
 
-const MAGIC_FILL_UNIT_COST = MAGIC_FILL_LEGACY_UNIT;
-
-async function queryBigQueryBilling(tableId, invoiceMonth) {
-  const { BigQuery } = require("@google-cloud/bigquery");
-  const bigquery = new BigQuery();
-  const location = process.env.BILLING_BQ_LOCATION || "US";
-
-  // FIX: We changed the aliases to 'service_name' and 'final_cost' to remove ambiguity
-  const query = `
-    SELECT
-      service.description AS service_name,
-      ROUND(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)), 4) AS final_cost
-    FROM \`${tableId}\`
-    WHERE invoice.month = @invoiceMonth
-    GROUP BY service.description
-    HAVING final_cost != 0
-    ORDER BY final_cost DESC
-    LIMIT 50
-  `;
-
-  const [job] = await bigquery.createQueryJob({
-    query,
-    params: { invoiceMonth },
-    location,
-  });
-  const [rows] = await job.getQueryResults();
-
-  // FIX: Updated the mapping to match the new aliases
-  const lineItems = rows.map((row) => ({
-    label: row.service_name || "Unknown service",
-    cost: Number(row.final_cost) || 0,
-  }));
-  
-  const totalCost = lineItems.reduce((sum, item) => sum + item.cost, 0);
-
-  return { totalCost, lineItems, currency: "USD" };
-}
-
-async function buildUsageLedger(monthKey) {
-  const usageSnap = await firestore.collection("platformUsage").doc(monthKey).get();
-  const usage = usageSnap.data() || {};
-  const breakdown = breakdownFromUsageDoc(usage);
-  const magicFill = typeof usage.magicFill === "number" ? usage.magicFill : breakdown.placesTotal;
-  const estimated =
-    breakdown.estimatedCostUsd > 0
-      ? breakdown.estimatedCostUsd
-      : magicFill * MAGIC_FILL_UNIT_COST;
-
-  const lineItems = [
-    ...breakdown.byEndpoint.map((row) => ({
-      label: row.label,
-      cost: row.cost,
-      count: row.count,
-      kind: "endpoint",
-    })),
-    ...breakdown.bySource.map((row) => ({
-      label: row.label,
-      cost: row.count * MAGIC_FILL_UNIT_COST,
-      count: row.count,
-      kind: "source",
-    })),
-  ];
-
-  if (lineItems.length === 0 && magicFill > 0) {
-    lineItems.push({
-      label: "Places API (tracked calls, legacy estimate)",
-      cost: magicFill * MAGIC_FILL_UNIT_COST,
-      count: magicFill,
-      kind: "legacy",
-    });
-  }
-
-  return {
-    totalCost: estimated,
-    lineItems,
-    currency: "USD",
-    magicFill,
-    placesBreakdown: breakdown,
-  };
-}
-
 exports.getBillingInvoice = onCall(async (request) => {
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Sign in to view billing.");
-  }
+  const { requirePlatformAdmin } = require("./platformAdmin");
+  await requirePlatformAdmin(request, firestore);
 
-  const payload = request.data || {};
-  const monthKey =
-    typeof payload.monthKey === "string" && /^\d{4}-\d{2}$/.test(payload.monthKey)
-      ? payload.monthKey
-      : new Date().toISOString().slice(0, 7);
-  const invoiceMonth = monthKey.replace("-", "");
+  const monthKey = parseMonthKey(request.data?.monthKey, currentMonthKey());
   const bqTable = process.env.BILLING_BQ_TABLE;
 
-  if (bqTable) {
-    try {
-      const summary = await queryBigQueryBilling(bqTable, invoiceMonth);
-      await firestore.collection("platformBilling").doc(monthKey).set(
-        {
-          source: "bigquery",
-          monthKey,
-          invoiceMonth,
-          totalCost: summary.totalCost,
-          lineItems: summary.lineItems,
-          currency: summary.currency,
-          syncedAt: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true }
-      );
-
-      return {
-        source: "bigquery",
-        configured: true,
-        monthKey,
-        totalCost: summary.totalCost,
-        lineItems: summary.lineItems,
-        currency: summary.currency,
-      };
-    } catch (error) {
-      logger.error("BigQuery billing query failed:", error.message || error);
-      const ledger = await buildUsageLedger(monthKey);
-      return {
-        source: "ledger",
-        configured: true,
-        bigQueryError: error.message || "BigQuery query failed",
-        monthKey,
-        totalCost: ledger.totalCost,
-        lineItems: ledger.lineItems,
-        currency: ledger.currency,
-        magicFill: ledger.magicFill,
-        note: "BigQuery is configured but the query failed. Showing usage ledger instead.",
-      };
-    }
+  if (!bqTable) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Set BILLING_BQ_TABLE on Cloud Functions to your billing export table."
+    );
   }
 
-  const ledger = await buildUsageLedger(monthKey);
-  return {
-    source: "ledger",
-    configured: false,
-    monthKey,
-    totalCost: ledger.totalCost,
-    lineItems: ledger.lineItems,
-    currency: ledger.currency,
-    magicFill: ledger.magicFill,
-    note:
-      "Set BILLING_BQ_TABLE on Cloud Functions to your billing export table for full GCP costs.",
-  };
+  try {
+    const report = await queryMonthReport(bqTable, monthKey);
+    await firestore.collection("platformBilling").doc(monthKey).set(
+      {
+        source: "bigquery",
+        monthKey,
+        projectId: process.env.GCLOUD_PROJECT || "vailoapp-497113",
+        usageCost: report.usageCost,
+        taxCost: report.taxCost,
+        totalCost: report.totalCost,
+        services: report.services,
+        lineItems: report.services.map((service) => ({
+          label: service.name,
+          cost: service.cost,
+        })),
+        currency: report.currency,
+        syncedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    return {
+      source: "bigquery",
+      configured: true,
+      monthKey,
+      totalCost: report.totalCost,
+      usageCost: report.usageCost,
+      taxCost: report.taxCost,
+      lineItems: report.services.map((service) => ({
+        label: service.name,
+        cost: service.cost,
+      })),
+      currency: report.currency,
+      services: report.services,
+    };
+  } catch (error) {
+    logger.error("BigQuery billing query failed:", error.message || error);
+    throw new HttpsError("internal", error.message || "BigQuery query failed");
+  }
 });
 
 /** Area admin: load one AllTrails trail page into the Local Trails form. */
@@ -2764,6 +2674,8 @@ registerAgencyListingCheckout({
 
 const { registerResendInbox } = require("./resendInbox");
 registerResendInbox({ firestore, logger, firebaseExports: exports });
+
+registerBillingReport({ firestore, admin, logger, firebaseExports: exports });
 
 const { registerStagingSync } = require("./stagingSync");
 registerStagingSync({ firestore, firebaseExports: exports });

@@ -4,6 +4,7 @@
  */
 
 const { onCall, onRequest, HttpsError } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const { FieldValue } = require("firebase-admin/firestore");
 const Stripe = require("stripe");
@@ -36,6 +37,144 @@ function stripeWebhookSecretValue() {
     /* secret not bound */
   }
   return String(process.env.STRIPE_PLAN_WEBHOOK_SECRET || "").trim();
+}
+
+function checkoutSessionIsPaid(session) {
+  const paymentStatus = String(session?.payment_status || "")
+    .trim()
+    .toLowerCase();
+  if (paymentStatus === "paid" || paymentStatus === "no_payment_required") return true;
+  return false;
+}
+
+function stripePaymentIntentId(session) {
+  const raw = session?.payment_intent;
+  if (!raw) return null;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "object" && raw.id) return String(raw.id);
+  return null;
+}
+
+async function claimAgencyCheckoutFulfillment(firestore, checkoutId) {
+  const id = String(checkoutId || "").trim();
+  if (!id) return { claimed: true, alreadyPaid: false };
+  const ref = firestore.collection("agencyListingCheckouts").doc(id);
+  return firestore.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return { claimed: true, alreadyPaid: false, missing: true };
+    const data = snap.data() || {};
+    const status = String(data.status || "")
+      .trim()
+      .toLowerCase();
+    if (status === "paid") return { claimed: false, alreadyPaid: true };
+    const startedMs = data.fulfillStartedAt ? Date.parse(data.fulfillStartedAt) : NaN;
+    if (
+      status === "fulfilling" &&
+      Number.isFinite(startedMs) &&
+      Date.now() - startedMs < 120000
+    ) {
+      return { claimed: false, alreadyPaid: false, inProgress: true };
+    }
+    tx.set(
+      ref,
+      {
+        status: "fulfilling",
+        fulfillStartedAt: new Date().toISOString(),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return { claimed: true, alreadyPaid: false };
+  });
+}
+
+async function releaseAgencyCheckoutClaim(firestore, checkoutId, error) {
+  const id = String(checkoutId || "").trim();
+  if (!id) return;
+  await firestore
+    .collection("agencyListingCheckouts")
+    .doc(id)
+    .set(
+      {
+        status: "pending_payment",
+        fulfillError: String(error?.message || error || "Fulfillment failed").slice(0, 500),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true }
+    );
+}
+
+async function fulfillPaidAgencyCheckoutFromStripe({
+  firestore,
+  logger,
+  stripe,
+  checkoutId,
+  checkoutDoc,
+}) {
+  const id = String(checkoutId || checkoutDoc?.id || "").trim();
+  let doc = checkoutDoc || { id };
+  if (id) {
+    const snap = await firestore.collection("agencyListingCheckouts").doc(id).get();
+    if (snap.exists) doc = { id: snap.id, ...snap.data() };
+  }
+  if (String(doc.status || "") === "paid") {
+    return { ok: true, duplicate: true, checkoutId: id || null };
+  }
+  const sessionId = String(doc.stripeCheckoutSessionId || "").trim();
+  if (!sessionId) {
+    return { ok: false, reason: "missing_session", checkoutId: id || null };
+  }
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  if (!checkoutSessionIsPaid(session)) {
+    return {
+      ok: false,
+      reason: "unpaid",
+      checkoutId: id || null,
+      paymentStatus: session.payment_status || null,
+      sessionStatus: session.status || null,
+    };
+  }
+  await fulfillAgencyListingCheckout(firestore, logger, session, doc);
+  return { ok: true, fulfilled: true, checkoutId: id || null };
+}
+
+async function reconcilePendingAgencyListingCheckouts({
+  firestore,
+  logger,
+  stripe,
+  propertyId,
+}) {
+  const snap = await firestore
+    .collection("agencyListingCheckouts")
+    .where("status", "in", ["pending_payment", "fulfilling"])
+    .get();
+  const wantedPropertyId = String(propertyId || "").trim();
+  const results = [];
+  for (const docSnap of snap.docs) {
+    const data = docSnap.data() || {};
+    if (wantedPropertyId && String(data.propertyId || "") !== wantedPropertyId) continue;
+    try {
+      const result = await fulfillPaidAgencyCheckoutFromStripe({
+        firestore,
+        logger,
+        stripe,
+        checkoutId: docSnap.id,
+        checkoutDoc: { id: docSnap.id, ...data },
+      });
+      results.push(result);
+    } catch (err) {
+      logger.error("agency listing checkout reconcile failed", {
+        checkoutId: docSnap.id,
+        err,
+      });
+      results.push({
+        ok: false,
+        checkoutId: docSnap.id,
+        reason: "error",
+      });
+    }
+  }
+  return results;
 }
 
 function parseFreeListings(value) {
@@ -294,6 +433,21 @@ async function markAgencyListingsPaid(firestore, propertyId, paidBillableSlots) 
 }
 
 async function fulfillAgencyListingCheckout(firestore, logger, session, checkoutDoc) {
+  if (!checkoutSessionIsPaid(session) && session?.payment_status) {
+    logger.warn("agency listing checkout session is not paid", {
+      sessionId: session?.id || null,
+      paymentStatus: session.payment_status,
+    });
+    return { ok: false, reason: "unpaid" };
+  }
+
+  const checkoutId = String(
+    checkoutDoc?.id || session.metadata?.checkoutId || session.client_reference_id || ""
+  ).trim();
+  const claim = await claimAgencyCheckoutFulfillment(firestore, checkoutId);
+  if (claim.alreadyPaid) return { ok: true, duplicate: true };
+  if (!claim.claimed) return { ok: false, inProgress: true };
+
   const propertyId = String(
     session.metadata?.propertyId || checkoutDoc.propertyId || ""
   ).trim();
@@ -308,14 +462,17 @@ async function fulfillAgencyListingCheckout(firestore, logger, session, checkout
     .toLowerCase();
   if (!propertyId || slots <= 0) {
     logger.warn("agency listing checkout missing propertyId/slots", { propertyId, slots });
-    return;
+    await releaseAgencyCheckoutClaim(firestore, checkoutId, "missing propertyId/slots");
+    return { ok: false, reason: "invalid_checkout" };
   }
 
+  try {
   const propRef = firestore.collection("properties").doc(propertyId);
   const propSnap = await propRef.get();
   if (!propSnap.exists) {
     logger.error("agency listing checkout property missing", { propertyId });
-    return;
+    await releaseAgencyCheckoutClaim(firestore, checkoutId, "property missing");
+    return { ok: false, reason: "property_missing" };
   }
   const property = propSnap.data() || {};
   const prevPaid = parseFreeListings(property.paidBillableSlots);
@@ -407,20 +564,20 @@ async function fulfillAgencyListingCheckout(firestore, logger, session, checkout
     paidBillableSlots,
     maxListingsAfter: propertyPatch.maxListings ?? prevMax,
     stripeCheckoutSessionId: session.id || null,
-    stripePaymentIntentId: session.payment_intent || null,
-    checkoutId: checkoutDoc.id || null,
+    stripePaymentIntentId: stripePaymentIntentId(session),
+    checkoutId: checkoutId || null,
     createdAt: FieldValue.serverTimestamp(),
   };
 
-  const historyRef = checkoutDoc.id
-    ? propRef.collection("listingPayments").doc(checkoutDoc.id)
+  const historyRef = checkoutId
+    ? propRef.collection("listingPayments").doc(checkoutId)
     : propRef.collection("listingPayments").doc();
   await historyRef.set(historyPayload, { merge: true });
 
-  if (checkoutDoc.id) {
+  if (checkoutId) {
     await firestore
       .collection("agencyListingCheckouts")
-      .doc(checkoutDoc.id)
+      .doc(checkoutId)
       .set(
         {
           status: "paid",
@@ -428,8 +585,9 @@ async function fulfillAgencyListingCheckout(firestore, logger, session, checkout
           expiresAt: nextExpires,
           paidBillableSlots,
           maxListingsAfter: propertyPatch.maxListings ?? prevMax,
-          stripePaymentIntentId: session.payment_intent || null,
+          stripePaymentIntentId: stripePaymentIntentId(session),
           historyDocId: historyRef.id,
+          fulfillError: FieldValue.delete(),
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true }
@@ -444,6 +602,11 @@ async function fulfillAgencyListingCheckout(firestore, logger, session, checkout
     maxListings: propertyPatch.maxListings ?? prevMax,
     expiresAt: nextExpires,
   });
+  return { ok: true, paidBillableSlots, expiresAt: nextExpires };
+  } catch (err) {
+    await releaseAgencyCheckoutClaim(firestore, checkoutId, err);
+    throw err;
+  }
 }
 
 function registerAgencyListingCheckout({ firestore, logger, firebaseExports }) {
@@ -614,7 +777,10 @@ function registerAgencyListingCheckout({ firestore, logger, firebaseExports }) {
         return;
       }
 
-      if (event.type !== "checkout.session.completed") {
+      if (
+        event.type !== "checkout.session.completed" &&
+        event.type !== "checkout.session.async_payment_succeeded"
+      ) {
         res.status(200).json({ received: true });
         return;
       }
@@ -622,6 +788,10 @@ function registerAgencyListingCheckout({ firestore, logger, firebaseExports }) {
       const session = event.data.object;
       if (String(session.metadata?.kind || "") !== CHECKOUT_KIND) {
         res.status(200).json({ received: true, ignored: true });
+        return;
+      }
+      if (!checkoutSessionIsPaid(session)) {
+        res.status(200).json({ received: true, unpaid: true });
         return;
       }
 
@@ -650,11 +820,102 @@ function registerAgencyListingCheckout({ firestore, logger, firebaseExports }) {
       res.status(200).json({ received: true });
     }
   );
+
+  firebaseExports.confirmAgencyListingCheckout = onCall(
+    {
+      region: "us-central1",
+      timeoutSeconds: 60,
+      secrets: [stripeSecretKey],
+    },
+    async (request) => {
+      if (!request.auth?.uid) {
+        throw new HttpsError("unauthenticated", "Sign in to confirm listing payment.");
+      }
+      const checkoutId = String(request.data?.checkoutId || "").trim();
+      const propertyId = String(request.data?.propertyId || "").trim();
+      if (!checkoutId && !propertyId) {
+        throw new HttpsError("invalid-argument", "checkoutId or propertyId is required.");
+      }
+
+      const stripeKey = stripeSecretKeyValue();
+      if (!stripeKey) {
+        throw new HttpsError("failed-precondition", "Card payments are not configured yet.");
+      }
+      const stripe = new Stripe(stripeKey);
+
+      if (checkoutId) {
+        const snap = await firestore.collection("agencyListingCheckouts").doc(checkoutId).get();
+        if (!snap.exists) {
+          throw new HttpsError("not-found", "Checkout not found.");
+        }
+        const checkoutDoc = { id: snap.id, ...snap.data() };
+        await assertCanBillAgency(
+          firestore,
+          request.auth.uid,
+          String(checkoutDoc.propertyId || propertyId)
+        );
+        const result = await fulfillPaidAgencyCheckoutFromStripe({
+          firestore,
+          logger,
+          stripe,
+          checkoutId,
+          checkoutDoc,
+        });
+        if (!result.ok && result.reason === "unpaid") {
+          throw new HttpsError("failed-precondition", "This checkout is not paid yet.");
+        }
+        return result;
+      }
+
+      await assertCanBillAgency(firestore, request.auth.uid, propertyId);
+      const results = await reconcilePendingAgencyListingCheckouts({
+        firestore,
+        logger,
+        stripe,
+        propertyId,
+      });
+      return {
+        ok: true,
+        fulfilled: results.filter((r) => r.fulfilled).length,
+        results,
+      };
+    }
+  );
+
+  firebaseExports.reconcileAgencyListingCheckouts = onSchedule(
+    {
+      schedule: "*/15 * * * *",
+      timeZone: "Europe/Athens",
+      region: "us-central1",
+      timeoutSeconds: 120,
+      secrets: [stripeSecretKey],
+    },
+    async () => {
+      const stripeKey = stripeSecretKeyValue();
+      if (!stripeKey) {
+        logger.warn("reconcileAgencyListingCheckouts skipped: Stripe not configured");
+        return;
+      }
+      const stripe = new Stripe(stripeKey);
+      const results = await reconcilePendingAgencyListingCheckouts({
+        firestore,
+        logger,
+        stripe,
+      });
+      logger.info("reconcileAgencyListingCheckouts complete", {
+        checked: results.length,
+        fulfilled: results.filter((r) => r.fulfilled).length,
+      });
+    }
+  );
 }
 
 module.exports = {
   registerAgencyListingCheckout,
   fulfillAgencyListingCheckout,
+  fulfillPaidAgencyCheckoutFromStripe,
+  reconcilePendingAgencyListingCheckouts,
+  checkoutSessionIsPaid,
   quoteCheckout,
   quoteBuyMore,
   billableCapacitySlots,

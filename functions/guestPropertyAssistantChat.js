@@ -194,7 +194,7 @@ function registerGuestPropertyAssistantChat({ firebaseExports }) {
       memory: "512MiB",
       enforceAppCheck: false,
       secrets: [geminiApiKeySecret],
-      minInstances: 1,
+      minInstances: 0,
     },
     async (request) => {
       const data = request.data || {};

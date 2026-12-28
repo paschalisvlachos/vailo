@@ -1,4 +1,5 @@
 const { onRequest } = require("firebase-functions/v2/https");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { defineSecret } = require("firebase-functions/params");
 const { FieldValue } = require("firebase-admin/firestore");
 const Stripe = require("stripe");
@@ -587,6 +588,123 @@ async function provisionPurchase(firestore, auth, logger, purchaseRef, purchase)
   return { ownerId, propertyIds: [], accountMode: "new" };
 }
 
+function checkoutSessionIsPaid(session) {
+  const paymentStatus = String(session?.payment_status || "")
+    .trim()
+    .toLowerCase();
+  return paymentStatus === "paid" || paymentStatus === "no_payment_required";
+}
+
+function stripePaymentIntentId(session) {
+  const raw = session?.payment_intent;
+  if (!raw) return null;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "object" && raw.id) return String(raw.id);
+  return null;
+}
+
+async function fulfillPaidPlanPurchase({
+  firestore,
+  auth,
+  logger,
+  purchaseId,
+  session,
+}) {
+  const id = String(purchaseId || "").trim();
+  if (!id) return { ok: false, reason: "missing_purchase" };
+  const purchaseRef = firestore.collection("planPurchases").doc(id);
+  const snap = await purchaseRef.get();
+  if (!snap.exists) return { ok: false, reason: "missing_purchase" };
+  const purchase = snap.data() || {};
+  if (purchase.status === "provisioned") {
+    return { ok: true, duplicate: true, purchaseId: id };
+  }
+  if (session && !checkoutSessionIsPaid(session)) {
+    return {
+      ok: false,
+      reason: "unpaid",
+      purchaseId: id,
+      paymentStatus: session.payment_status || null,
+    };
+  }
+
+  await purchaseRef.set(
+    {
+      paymentStatus: "paid",
+      paymentMode: "stripe",
+      stripePaymentIntentId: stripePaymentIntentId(session),
+      paidAt: purchase.paidAt || new Date().toISOString(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
+
+  const refreshed = (await purchaseRef.get()).data();
+  const { ownerId, propertyIds } = await provisionPurchase(
+    firestore,
+    auth,
+    logger,
+    purchaseRef,
+    refreshed
+  );
+
+  try {
+    await emailPurchaseNotice(
+      resendApiKey.value(),
+      {
+        ...refreshed,
+        ownerId,
+        propertyIds,
+      },
+      { paid: true }
+    );
+  } catch (mailErr) {
+    logger.error("plan purchase notice email failed", mailErr);
+  }
+
+  return { ok: true, fulfilled: true, purchaseId: id };
+}
+
+async function reconcilePendingPlanPurchases({ firestore, auth, logger, stripe }) {
+  const snap = await firestore
+    .collection("planPurchases")
+    .where("status", "in", ["pending_payment", "provision_failed"])
+    .get();
+  const results = [];
+  for (const docSnap of snap.docs) {
+    const data = docSnap.data() || {};
+    const sessionId = String(data.stripeCheckoutSessionId || "").trim();
+    if (!sessionId) continue;
+    try {
+      const session = await stripe.checkout.sessions.retrieve(sessionId);
+      if (!checkoutSessionIsPaid(session)) {
+        results.push({ ok: false, purchaseId: docSnap.id, reason: "unpaid" });
+        continue;
+      }
+      const result = await fulfillPaidPlanPurchase({
+        firestore,
+        auth,
+        logger,
+        purchaseId: docSnap.id,
+        session,
+      });
+      results.push(result);
+    } catch (err) {
+      logger.error("plan purchase reconcile failed", { purchaseId: docSnap.id, err });
+      await docSnap.ref.set(
+        {
+          status: "provision_failed",
+          error: String(err?.message || err),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true }
+      );
+      results.push({ ok: false, purchaseId: docSnap.id, reason: "error" });
+    }
+  }
+  return results;
+}
+
 function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
   firebaseExports.checkPlanAccount = onRequest(
     {
@@ -878,12 +996,23 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
         return;
       }
 
-      if (event.type !== "checkout.session.completed") {
+      if (
+        event.type !== "checkout.session.completed" &&
+        event.type !== "checkout.session.async_payment_succeeded"
+      ) {
         res.status(200).json({ received: true });
         return;
       }
 
       const session = event.data.object;
+      if (!checkoutSessionIsPaid(session)) {
+        logger.info("stripePlanWebhook checkout not paid yet", {
+          sessionId: session.id || null,
+          paymentStatus: session.payment_status || null,
+        });
+        res.status(200).json({ received: true, unpaid: true });
+        return;
+      }
 
       // Agency listing-capacity top-ups (capacity − free) share this webhook endpoint.
       if (String(session.metadata?.kind || "") === "agency_listing_capacity") {
@@ -928,53 +1057,20 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
         return;
       }
 
-      const purchaseRef = firestore.collection("planPurchases").doc(purchaseId);
-      const snap = await purchaseRef.get();
-      if (!snap.exists) {
-        logger.error("stripePlanWebhook purchase missing", { purchaseId });
-        res.status(200).json({ received: true });
-        return;
-      }
-
-      const purchase = snap.data();
-      if (purchase.status === "provisioned") {
-        res.status(200).json({ received: true });
-        return;
-      }
-
       try {
-        await purchaseRef.set(
-          {
-            paymentStatus: "paid",
-            paymentMode: "stripe",
-            stripePaymentIntentId: session.payment_intent || null,
-            paidAt: new Date().toISOString(),
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true }
-        );
-
-        const refreshed = (await purchaseRef.get()).data();
-        const { ownerId, propertyIds } = await provisionPurchase(
+        const result = await fulfillPaidPlanPurchase({
           firestore,
           auth,
           logger,
-          purchaseRef,
-          refreshed
-        );
-
-        try {
-          await emailPurchaseNotice(resendApiKey.value(), {
-            ...refreshed,
-            ownerId,
-            propertyIds,
-          }, { paid: true });
-        } catch (mailErr) {
-          logger.error("stripePlanWebhook notice email failed", mailErr);
+          purchaseId,
+          session,
+        });
+        if (!result.ok && result.reason === "missing_purchase") {
+          logger.error("stripePlanWebhook purchase missing", { purchaseId });
         }
       } catch (err) {
         logger.error("stripePlanWebhook provision failed", { purchaseId, err });
-        await purchaseRef.set(
+        await firestore.collection("planPurchases").doc(purchaseId).set(
           {
             status: "provision_failed",
             error: String(err?.message || err),
@@ -982,9 +1078,108 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
           },
           { merge: true }
         );
+        res.status(500).json({ error: "Plan fulfillment failed" });
+        return;
       }
 
       res.status(200).json({ received: true });
+    }
+  );
+
+  firebaseExports.confirmPlanPurchase = onRequest(
+    {
+      region: "us-central1",
+      maxInstances: 10,
+      cors: false,
+      secrets: [resendApiKey, stripeSecretKey],
+    },
+    async (req, res) => {
+      setCors(req, res);
+      if (req.method === "OPTIONS") {
+        res.status(204).send("");
+        return;
+      }
+      if (req.method !== "POST") {
+        res.status(405).json({ error: "Method not allowed" });
+        return;
+      }
+      const purchaseId = trim(req.body?.purchaseId || req.body?.id, 80);
+      if (!purchaseId) {
+        res.status(400).json({ error: "purchaseId is required." });
+        return;
+      }
+      const stripeKey = stripeSecretKeyValue();
+      if (!stripeKey) {
+        res.status(503).json({ error: "Card payments are not configured yet." });
+        return;
+      }
+      try {
+        const purchaseRef = firestore.collection("planPurchases").doc(purchaseId);
+        const snap = await purchaseRef.get();
+        if (!snap.exists) {
+          res.status(404).json({ error: "Purchase not found." });
+          return;
+        }
+        const purchase = snap.data() || {};
+        if (purchase.status === "provisioned") {
+          res.status(200).json({ ok: true, status: "provisioned" });
+          return;
+        }
+        const sessionId = String(purchase.stripeCheckoutSessionId || "").trim();
+        if (!sessionId) {
+          res.status(409).json({ error: "Checkout session is missing." });
+          return;
+        }
+        const stripe = new Stripe(stripeKey);
+        const session = await stripe.checkout.sessions.retrieve(sessionId);
+        if (!checkoutSessionIsPaid(session)) {
+          res.status(409).json({
+            ok: false,
+            status: purchase.status || "pending_payment",
+            error: "Payment is not complete yet.",
+          });
+          return;
+        }
+        await fulfillPaidPlanPurchase({
+          firestore,
+          auth,
+          logger,
+          purchaseId,
+          session,
+        });
+        res.status(200).json({ ok: true, status: "provisioned" });
+      } catch (err) {
+        logger.error("confirmPlanPurchase failed", { purchaseId, err });
+        res.status(500).json({ error: "Could not activate this purchase yet. Please try again." });
+      }
+    }
+  );
+
+  firebaseExports.reconcilePlanPurchases = onSchedule(
+    {
+      schedule: "*/15 * * * *",
+      timeZone: "Europe/Athens",
+      region: "us-central1",
+      timeoutSeconds: 180,
+      secrets: [resendApiKey, stripeSecretKey],
+    },
+    async () => {
+      const stripeKey = stripeSecretKeyValue();
+      if (!stripeKey) {
+        logger.warn("reconcilePlanPurchases skipped: Stripe not configured");
+        return;
+      }
+      const stripe = new Stripe(stripeKey);
+      const results = await reconcilePendingPlanPurchases({
+        firestore,
+        auth,
+        logger,
+        stripe,
+      });
+      logger.info("reconcilePlanPurchases complete", {
+        checked: results.length,
+        fulfilled: results.filter((r) => r.fulfilled).length,
+      });
     }
   );
 }
@@ -997,4 +1192,6 @@ module.exports = {
   parseCheckoutBody,
   resolveAccountForCheckout,
   verifyEmailPassword,
+  checkoutSessionIsPaid,
+  fulfillPaidPlanPurchase,
 };

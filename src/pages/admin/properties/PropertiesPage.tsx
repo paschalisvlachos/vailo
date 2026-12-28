@@ -58,6 +58,7 @@ import {
   listingPaymentReminder,
   listingYearProgress,
   parseListingBillingStatus,
+  parsePaidBillableSlots,
   planListingBillingMarks,
 } from '../../../lib/listingBilling';
 
@@ -282,6 +283,23 @@ export default function PropertiesPage() {
     return agenciesById[portfolioId] || null;
   }, [isPlatformAdmin, profile?.id, profile?.role, portfolioProperties, agencies, agenciesById]);
 
+  useEffect(() => {
+    if (!billingAgency?.id || isPlatformAdmin) return;
+    let cancelled = false;
+    const syncPaidCheckouts = httpsCallable<
+      { propertyId: string },
+      { ok?: boolean; fulfilled?: number }
+    >(cloudFunctions, 'confirmAgencyListingCheckout', { timeout: 60000 });
+    void syncPaidCheckouts({ propertyId: billingAgency.id }).catch((err) => {
+      if (!cancelled) {
+        console.warn('Could not sync listing payments:', err);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [billingAgency?.id, isPlatformAdmin]);
+
   /** Full agency capacity + billing bar (same shape as admin PropertyTypes). */
   const agencyCapacityBar = useMemo(() => {
     if (!billingAgency) return null;
@@ -330,6 +348,7 @@ export default function PropertiesPage() {
       freeForever: billing.freeForever,
       pendingPayment: billing.pendingPayment,
       paid: billing.paid,
+      paidBillableSlots: parsePaidBillableSlots(billingAgency.paidBillableSlots),
       payableCount: billing.payableCount,
       checkoutSlots: checkout.slots,
       checkoutAnnualEur: checkout.annualEur,
@@ -640,6 +659,9 @@ export default function PropertiesPage() {
                   </p>
                   <p className="text-xl font-bold text-vailo-teal tabular-nums">
                     {agencyCapacityBar.paid}
+                    <span className="text-sm font-semibold text-gray-400">
+                      /{agencyCapacityBar.paidBillableSlots}
+                    </span>
                   </p>
                 </div>
               </div>
@@ -741,7 +763,7 @@ export default function PropertiesPage() {
               ) : null}
 
               {canBuyMoreFromListingsPage ? (
-                <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
+                <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-vailo-teal/20 bg-vailo-teal/5 px-4 py-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-vailo-dark">
                       + Add more properties
@@ -764,14 +786,14 @@ export default function PropertiesPage() {
                         const n = Math.floor(Number(e.target.value) || 1);
                         setBuyMoreSlots(Math.max(1, Math.min(50, n)));
                       }}
-                      className="w-16 rounded-lg border border-gray-200 px-2 py-2 text-sm font-semibold text-vailo-dark tabular-nums"
+                      className="w-16 rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm font-semibold text-vailo-dark tabular-nums"
                     />
                     <span className="text-xs text-gray-500">
                       · €{FLAT_PRICE_EUR * Math.max(1, Math.min(50, buyMoreSlots || 1))}/year
                     </span>
                     <AdminButton
                       type="button"
-                      variant="secondary"
+                      variant="accent"
                       onClick={() => void handleBuyMoreListings()}
                       disabled={isPayingCapacity}
                     >

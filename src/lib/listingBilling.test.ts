@@ -8,6 +8,7 @@ import {
   listingYearProgress,
   parseFreeListings,
   parseListingBillingStatus,
+  paidSlotsUsageLabel,
   planListingBillingMarks,
   withUnpaidBillableCapacity,
 } from './listingBilling';
@@ -159,5 +160,10 @@ describe('listingBilling', () => {
     expect(progress?.counterLabel).toBe('3/365 days');
     expect(progress?.daysRemaining).toBeGreaterThan(300);
     expect(listingPaymentReminder(progress, 30)).toBeNull();
+  });
+
+  it('shows paid listings against purchased billable slots', () => {
+    expect(paidSlotsUsageLabel(1, 20)).toEqual({ used: 1, purchased: 20 });
+    expect(paidSlotsUsageLabel(0, undefined)).toEqual({ used: 0, purchased: 0 });
   });
 });

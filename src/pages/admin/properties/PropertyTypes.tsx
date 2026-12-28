@@ -82,6 +82,7 @@ import {
   listingYearProgress,
   parseFreeListings,
   parseListingBillingStatus,
+  parsePaidBillableSlots,
   planListingBillingMarks,
   withUnpaidBillableCapacity,
 } from '../../../lib/listingBilling';
@@ -353,6 +354,7 @@ export default function PropertyTypes() {
       freeForever: billing.freeForever,
       pendingPayment: billing.pendingPayment,
       paid: billing.paid,
+      paidBillableSlots: parsePaidBillableSlots(paidBillableSlots),
       payableCount: billing.payableCount,
       unpaidBillableCapacity: billing.unpaidBillableCapacity,
       checkoutSlots: checkout.slots,
@@ -1312,6 +1314,9 @@ export default function PropertyTypes() {
                 </p>
                 <p className="text-xl font-bold text-vailo-teal tabular-nums">
                   {agencyCapacity.paid}
+                  <span className="text-sm font-semibold text-gray-400">
+                    /{agencyCapacity.paidBillableSlots}
+                  </span>
                 </p>
               </div>
             </div>
@@ -1404,7 +1409,7 @@ export default function PropertyTypes() {
               </div>
             ) : null}
             {canBuyMoreListings ? (
-              <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-gray-100 pt-4">
+              <div className="mt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-vailo-teal/20 bg-vailo-teal/5 px-4 py-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-vailo-dark">+ Add more properties</p>
                   <p className="text-xs text-gray-600 mt-0.5">
@@ -1425,14 +1430,14 @@ export default function PropertyTypes() {
                       const n = Math.floor(Number(e.target.value) || 1);
                       setBuyMoreSlots(Math.max(1, Math.min(50, n)));
                     }}
-                    className="w-16 rounded-lg border border-gray-200 px-2 py-2 text-sm font-semibold text-vailo-dark tabular-nums"
+                    className="w-16 rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm font-semibold text-vailo-dark tabular-nums"
                   />
                   <span className="text-xs text-gray-500">
                     · €{FLAT_PRICE_EUR * Math.max(1, Math.min(50, buyMoreSlots || 1))}/year
                   </span>
                   <AdminButton
                     type="button"
-                    variant="secondary"
+                    variant="accent"
                     onClick={() => void handleBuyMoreListings()}
                     disabled={isPayingCapacity}
                   >

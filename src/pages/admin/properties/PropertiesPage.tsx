@@ -282,6 +282,23 @@ export default function PropertiesPage() {
     return agenciesById[portfolioId] || null;
   }, [isPlatformAdmin, profile?.id, profile?.role, portfolioProperties, agencies, agenciesById]);
 
+  useEffect(() => {
+    if (!billingAgency?.id || isPlatformAdmin) return;
+    let cancelled = false;
+    const syncPaidCheckouts = httpsCallable<
+      { propertyId: string },
+      { ok?: boolean; fulfilled?: number }
+    >(cloudFunctions, 'confirmAgencyListingCheckout', { timeout: 60000 });
+    void syncPaidCheckouts({ propertyId: billingAgency.id }).catch((err) => {
+      if (!cancelled) {
+        console.warn('Could not sync listing payments:', err);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [billingAgency?.id, isPlatformAdmin]);
+
   /** Full agency capacity + billing bar (same shape as admin PropertyTypes). */
   const agencyCapacityBar = useMemo(() => {
     if (!billingAgency) return null;

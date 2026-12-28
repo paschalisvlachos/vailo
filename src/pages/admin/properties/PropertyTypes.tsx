@@ -495,17 +495,54 @@ export default function PropertyTypes() {
 
   useEffect(() => {
     const billing = searchParams.get('billing');
+    const checkoutId = String(searchParams.get('checkout') || '').trim();
     if (!billing) return;
-    if (billing === 'success') {
-      toast.success('Payment received. Listing capacity is updating.');
-    } else if (billing === 'cancelled') {
+    let cancelled = false;
+    const clearBillingParams = () => {
+      const next = new URLSearchParams(searchParams);
+      next.delete('billing');
+      next.delete('checkout');
+      setSearchParams(next, { replace: true });
+    };
+    if (billing === 'cancelled') {
       toast.info('Payment cancelled.');
+      clearBillingParams();
+      return;
     }
-    const next = new URLSearchParams(searchParams);
-    next.delete('billing');
-    next.delete('checkout');
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams, toast]);
+    if (billing !== 'success') {
+      clearBillingParams();
+      return;
+    }
+    toast.success('Payment received. Unlocking listing capacity…');
+    void (async () => {
+      try {
+        const confirmCheckout = httpsCallable<
+          { checkoutId?: string; propertyId?: string },
+          { ok?: boolean; fulfilled?: boolean; duplicate?: boolean }
+        >(cloudFunctions, 'confirmAgencyListingCheckout', { timeout: 60000 });
+        await confirmCheckout(
+          checkoutId ? { checkoutId } : propertyId ? { propertyId } : {}
+        );
+        if (!cancelled) {
+          toast.success('Listing capacity is ready. You can add properties now.');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          toast.error(
+            httpsCallableMessage(
+              err,
+              'Payment received, but listing unlock is still updating. Refresh in a minute.'
+            )
+          );
+        }
+      } finally {
+        if (!cancelled) clearBillingParams();
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [propertyId, searchParams, setSearchParams, toast]);
 
   const startListingCapacityCheckout = async (input: {
     mode?: 'settle' | 'buy_more';

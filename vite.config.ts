@@ -32,6 +32,13 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: true,
         },
+        // Brochure capture needs listing photos as same-origin bytes; Storage has no CORS for canvas.
+        '/__fs': {
+          target: 'https://firebasestorage.googleapis.com',
+          changeOrigin: true,
+          secure: true,
+          rewrite: (path) => path.replace(/^\/__fs/, ''),
+        },
       },
     },
   }

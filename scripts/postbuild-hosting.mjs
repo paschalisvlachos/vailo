@@ -49,6 +49,11 @@ if (existsSync(faviconIoDir)) {
   cpSync(faviconIoDir, join(dist, 'favicon_io'), { recursive: true });
 }
 
+const notFoundPage = join(publicDir, '404.html');
+if (existsSync(notFoundPage)) {
+  cpSync(notFoundPage, join(dist, '404.html'));
+}
+
 // Keep SEO / legacy static assets from the old marketing folder (not the HTML shell).
 const websiteDir = join(publicDir, 'website');
 if (existsSync(websiteDir)) {

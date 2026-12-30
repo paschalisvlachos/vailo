@@ -48,7 +48,7 @@ describe('pickPlan', () => {
 });
 
 describe('flat pricing', () => {
-  it('charges €35 per property every year', () => {
+  it('charges €35 per property every year, VAT included', () => {
     expect(FLAT_PRICE_EUR).toBe(35);
     expect(planPricePerProperty(1)).toBe(35);
     expect(planPricePerProperty(50)).toBe(35);
@@ -56,6 +56,8 @@ describe('flat pricing', () => {
     expect(planAnnualTotal(1)).toBe(35);
     expect(planAnnualTotal(10)).toBe(35 * 10);
     expect(planAnnualTotal(50)).toBe(35 * 50);
+    expect(planAnnualTotal(3)).toBe(105);
+    expect(planAnnualTotal(3)).not.toBe(Math.round(105 * 1.24));
   });
 
   it('exposes Standard + Enterprise plans without a 1–50 band', () => {

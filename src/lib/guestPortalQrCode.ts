@@ -4,6 +4,10 @@ import { formatGuestSlug, getTypePublicSlug } from './guestPortalSlug';
 
 export const VAILO_MARKETING_SITE_URL = 'https://www.vailo.app';
 export const VAILO_QR_CENTER_LOGO_PATH = 'V.png';
+/** Default quiet zone for on-screen / downloadable QR codes. */
+export const GENERIC_QR_MARGIN_MODULES = 2;
+/** ISO/IEC 18004 minimum quiet zone for printed brochure QR codes. */
+export const BROCHURE_QR_MARGIN_MODULES = 4;
 
 export type QrCodeDownloadOptions = {
   width?: number;
@@ -15,6 +19,8 @@ export type QrCodeDownloadOptions = {
   centerLogoScale?: number;
   /** White pad around logo as a fraction of QR width (default 0.06). */
   centerLogoPadding?: number;
+  /** Quiet zone in QR modules. Defaults to 2; printed brochures use 4. */
+  margin?: number;
 };
 
 /** Resolve a public/ asset for dev (`/`) and production admin (`/app/`). */
@@ -68,11 +74,12 @@ export async function generateQrCodePngDataUrl(
     options.errorCorrectionLevel ?? (logoUrl ? 'H' : 'M');
   const dark = options.darkColor ?? '#051F26';
   const light = options.lightColor ?? '#FFFFFF';
+  const margin = options.margin ?? GENERIC_QR_MARGIN_MODULES;
 
   const canvas = document.createElement('canvas');
   await QRCode.toCanvas(canvas, url, {
     errorCorrectionLevel,
-    margin: 2,
+    margin,
     width,
     color: { dark, light },
   });

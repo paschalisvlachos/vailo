@@ -352,6 +352,8 @@ function GuestPortalPage({
   const typeIdFromQuery = searchParams.get('typeId') || searchParams.get('type');
   const inviteTokenFromQuery = searchParams.get('invite');
   const adminPreviewFromQuery = searchParams.get('adminPreview') === '1';
+  const brochureCaptureFromQuery =
+    adminPreviewFromQuery && searchParams.get('brochureCapture') === '1';
   const isMobileFramePreview =
     adminPreviewFromQuery && searchParams.get('previewFrame') === 'mobile';
   // Admin phone popup embeds the portal in a narrow iframe — never apply the
@@ -861,6 +863,18 @@ function GuestPortalPage({
   }, [propertySlug, typeSlug, typeIdFromQuery]);
 
   useEffect(() => {
+    if (!isMobileFramePreview) return;
+    const html = document.documentElement;
+    const body = document.body;
+    html.classList.add('guest-mobile-frame');
+    body.classList.add('guest-mobile-frame');
+    return () => {
+      html.classList.remove('guest-mobile-frame');
+      body.classList.remove('guest-mobile-frame');
+    };
+  }, [isMobileFramePreview]);
+
+  useEffect(() => {
     if (resolving || error || !property || !typeData) return;
     const canonicalProperty = formatGuestSlug(property.urlSlug);
     const canonicalType = getTypePublicSlug(typeData);
@@ -1063,7 +1077,9 @@ function GuestPortalPage({
           propertyFeatures={features}
         />
       ) : null}
-    <div className="min-h-screen bg-[#F7F7F5] flex flex-col items-center justify-start transition-all duration-500 relative overflow-x-clip font-sans">
+    <div className={`${
+      isMobileFramePreview ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'
+    } bg-[#F7F7F5] flex flex-col items-center justify-start transition-all duration-500 relative overflow-x-clip font-sans`}>
       <style>
         {`
           .font-luxury { font-family: 'Playfair Display', Georgia, serif; }
@@ -1073,15 +1089,20 @@ function GuestPortalPage({
       </style>
 
       <div className={`guest-mobile w-full transition-all duration-700 ease-in-out bg-[#F7F7F5] overflow-x-clip flex flex-col relative ${
-        isEmbeddedAdminPreview
+        isMobileFramePreview
+          ? // Viewport-sized phone shell: content scrolls inside, nav stays on the visible bottom edge.
+            'h-[100dvh] max-h-[100dvh] min-h-0 max-w-none overflow-hidden'
+          : isEmbeddedAdminPreview
           ? 'max-w-none min-h-screen'
-          : isMobileFramePreview
-          ? // min-h-screen kept at all breakpoints so absolute tabs + bottom nav stay in-frame
-            // when Book/Stay/Explore are shown (those shells are out-of-flow).
-            'min-h-screen md:max-w-[400px] md:mt-10 md:mb-10 md:rounded-[40px] md:shadow-[0_24px_80px_rgba(0,0,0,0.18)] md:border-[8px] md:border-gray-900 md:min-h-[800px] md:overflow-hidden'
           : 'max-w-none min-h-screen'
       }`}>
-        
+        <div
+          className={
+            isMobileFramePreview
+              ? 'guest-mobile-frame-scroll min-h-0 flex-1 overflow-x-clip overflow-y-auto'
+              : 'contents'
+          }
+        >
         {activeView === 'portal' ? (
           <>
             <GuestPortalHome
@@ -1134,8 +1155,8 @@ function GuestPortalPage({
               onOpenCheckIn={() => setCheckInOpen(true)}
               onRestartCheckIn={canRestartCheckInDates ? handleRestartCheckIn : undefined}
               restartingCheckIn={restartingCheckIn}
-              wifiName={wifiName}
-              wifiPassword={wifiPassword}
+              wifiName={brochureCaptureFromQuery ? undefined : wifiName}
+              wifiPassword={brochureCaptureFromQuery ? undefined : wifiPassword}
               copiedWifi={copiedWifi}
               onCopyWifi={copyWifi}
               guide={guide && typeof guide === 'object' ? (guide as Record<string, unknown>) : null}
@@ -1384,6 +1405,7 @@ function GuestPortalPage({
             />
           </Suspense>
         )}
+        </div>
 
         {!checkInOpen && (
           <GuestPortalBottomNav

@@ -17,7 +17,7 @@ export const ROI = {
   hoursPerFteMonth: 160,
 } as const;
 
-/** Flat annual price per property for self-serve checkout. */
+/** Flat annual Standard price per property. VAT included; this is the final charge. */
 export const FLAT_PRICE_EUR = 35;
 
 /** Soft upper bound for the buy-flow property slider (not a published plan band). */
@@ -42,14 +42,14 @@ export type Plan = {
 
 /**
  * Flat pricing:
- *  - Standard → €35 per property / year (self-serve)
- *  - Enterprise → contact us
+ *  - Standard → €35 per property / year, VAT included (self-serve)
+ *  - Enterprise → same features, contact us for negotiated pricing
  */
 export const PLANS: Plan[] = [
   {
     id: 'standard',
     name: 'Standard',
-    tagline: 'Everything in Vailo, one flat rate per property.',
+    tagline: 'Every Vailo feature, one VAT-included rate per property.',
     minProperties: 1,
     maxProperties: null,
     propertiesLabel: 'Per property',
@@ -59,7 +59,7 @@ export const PLANS: Plan[] = [
   {
     id: 'enterprise',
     name: 'Enterprise',
-    tagline: 'Custom setup for bigger teams and agencies.',
+    tagline: 'Same Vailo features, negotiated pricing for larger portfolios and agencies.',
     minProperties: 1,
     maxProperties: null,
     propertiesLabel: 'Custom plan',
@@ -92,12 +92,12 @@ export function pickPlan(_properties?: number): Plan {
   return PLANS.find((p) => p.id === 'standard') ?? PLANS[0]!;
 }
 
-/** Per-property annual rate — flat €35 for every billable property. */
+/** Per-property annual rate — €35 VAT included for every billable Standard property. */
 export function planPricePerProperty(_properties?: number): number {
   return FLAT_PRICE_EUR;
 }
 
-/** Annual total: €35 × property count. */
+/** Annual total: €35 × property count. VAT is already included; do not add it again. */
 export function planAnnualTotal(properties: number): number {
   const count = Math.max(1, Math.floor(properties));
   return FLAT_PRICE_EUR * count;

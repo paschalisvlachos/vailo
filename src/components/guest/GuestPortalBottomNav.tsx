@@ -40,7 +40,7 @@ export default function GuestPortalBottomNav({
     <nav
       className={
         isMobileFramePreview
-          ? `absolute inset-x-0 bottom-0 ${GUEST_PORTAL_Z.bottomNav} bg-[#0A2F32] text-white/70 pt-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom,0px))] md:rounded-b-[32px]`
+          ? `relative shrink-0 ${GUEST_PORTAL_Z.bottomNav} bg-[#0A2F32] text-white/70 pt-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom,0px))] md:rounded-b-[32px]`
           : // Avoid transform centering (left-1/2 -translate-x-1/2) — breaks fixed bottom bars on some mobile WebKits.
             `fixed inset-x-0 bottom-0 ${GUEST_PORTAL_Z.bottomNav} mx-auto w-full max-w-[576px] bg-[#0A2F32] text-white/70 pt-2.5 pb-[max(0.45rem,env(safe-area-inset-bottom,0px))]`
       }

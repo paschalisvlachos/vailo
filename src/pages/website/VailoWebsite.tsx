@@ -100,6 +100,13 @@ import {
   planAnnualTotal,
   type Plan,
 } from '../../lib/websiteRoi';
+import {
+  HERO_BENEFITS,
+  PLAN_COMING_SOON,
+  PLAN_INCLUDES,
+  PUBLIC_GUEST_DEMO_HREF,
+  STANDARD_PRICE_PER_PROPERTY_LABEL,
+} from '../../lib/websiteMarketing';
 import { websiteApiUrl } from '../../lib/websiteRoutes';
 
 /* ===========================================================================
@@ -108,20 +115,8 @@ import { websiteApiUrl } from '../../lib/websiteRoutes';
 
 const CONTACT_EMAIL = 'info@vailo.app';
 
-/** Live guest-portal demo (same URL used on the previous marketing site). */
-const LIVE_DEMO_HREF =
-  '/vailo-demo/villa-vailo?typeId=Kjtkq2IVUEB84CQAo30B&adminPreview=1&previewFrame=mobile';
-
-const HERO_BENEFITS = [
-  'Answers guests instantly and save up to 70% on management time',
-  'Personalized experiences recommended by locals',
-  'promote your featured partnerships (i.e car rentals)',
-  'Get commissions from built-in excursion bookings',
-  'Upgrade your property and guest experience',
-  'booking and airbnb AI messages',
-  'online check-in for guests before arrival',
-  'Guest activity and request analytics',
-] as const;
+/** Live public guest-portal demo. Admin preview stays in the authenticated admin app. */
+const LIVE_DEMO_HREF = PUBLIC_GUEST_DEMO_HREF;
 
 const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
@@ -163,7 +158,7 @@ const IMPACT_SYSTEM = [
 const IMPACT_CAPABILITIES = [
   {
     n: '01',
-    claim: 'Answers guests instantly and save up to 70% on management time',
+    claim: 'Answers guests instantly and saves up to 70% on management time',
     lever: 'Your team time',
     kpi: 'Up to 70% less time on repeat guest questions',
     unit: 'Hours per guest · Inbox messages',
@@ -183,7 +178,7 @@ const IMPACT_CAPABILITIES = [
   },
   {
     n: '03',
-    claim: 'Promote your featured partnerships (i.e. car rentals)',
+    claim: 'Promote your featured partnerships (e.g., car rentals)',
     lever: 'Your partner income',
     kpi: 'You keep 100% of your partner margin',
     unit: 'Partner bookings · Margin in €',
@@ -213,13 +208,14 @@ const IMPACT_CAPABILITIES = [
   },
   {
     n: '06',
-    claim: 'Booking and Airbnb AI messages',
+    claim: 'Booking.com and Airbnb AI messaging',
+    comingSoon: true,
     lever: 'Faster replies',
-    kpi: 'Quicker answers on booking channels',
+    kpi: 'Coming Soon — quicker answers on booking channels',
     unit: 'Reply time · Questions covered',
     mechanism:
-      'AI helps you answer Booking.com and Airbnb messages faster. Routine questions clear quickly. Answers stay based on your property information.',
-    formula: 'Faster drafts → better response time for guests',
+      'Coming Soon. AI will help you answer Booking.com and Airbnb messages faster. Routine questions will clear quickly. Answers will stay based on your property information.',
+    formula: 'Coming Soon: faster drafts → better response time for guests',
   },
   {
     n: '07',
@@ -403,8 +399,8 @@ const SITE_STATS = [
     kind: 'number' as const,
     value: FLAT_PRICE_EUR,
     prefix: '€',
-    label: 'Flat price per property per year',
-    detail: 'One rate for every property — larger portfolios, contact us',
+    label: 'Per property per year, VAT included',
+    detail: 'VAT included. Larger portfolios and agencies: contact us',
   },
 ] as const;
 
@@ -415,13 +411,6 @@ const SECTION_PAD = 'py-20 sm:py-28';
 const SECTION_PAD_COMPACT = 'py-12 sm:py-16';
 const SECTION_SCROLL_MT = 'scroll-mt-24';
 
-const PLAN_INCLUDES = [
-  'House Guide once: easy, automatic, then mostly leave it',
-  'Auto guest link from booking day to checkout',
-  'On-property QR poster, A5 or A4',
-  '1/3 of Vailo’s excursion margin to you',
-  '100% of your featured-partner margins',
-];
 
 const BUY_SETUP_STEPS: { icon: LucideIcon; title: string; body: string }[] = [
   {
@@ -494,7 +483,7 @@ const FEATURES: Feature[] = [
   {
     id: 'checkin',
     icon: ClipboardCheck,
-    title: 'Automated Check-in',
+    title: 'Online check-in',
     blurb:
       'Collect arrival details before guests even land: arrival time, party details and special requests, hands-free.',
     detail: [
@@ -1369,7 +1358,7 @@ function PhoneMockup() {
   }, [lines.length, typing, scenarioId]);
 
   return (
-    <div className="relative mx-auto w-[290px] sm:w-[320px]">
+    <div className="relative mx-auto w-[290px] sm:w-[320px] xl:ml-28 xl:mr-48">
       {/* glow */}
       <div className="absolute -inset-10 -z-10 rounded-full bg-gradient-to-tr from-vailo-teal/30 via-cyan-300/20 to-vailo-gold/30 blur-3xl" />
 
@@ -1477,13 +1466,13 @@ function PhoneMockup() {
       </motion.div>
 
       {/* floating chips */}
-      <FloatChip className="-left-10 top-24 hidden sm:flex" delay={0} icon={BookOpen} tone="gold">
+      <FloatChip className="right-full top-20 mr-3 hidden xl:flex" delay={0} icon={BookOpen} tone="gold">
         From House Guide
       </FloatChip>
-      <FloatChip className="-right-12 top-[45%] hidden sm:flex" delay={1.2} icon={Clock} tone="teal">
+      <FloatChip className="left-full top-[38%] ml-3 hidden xl:flex" delay={1.2} icon={Clock} tone="teal">
         Answered instantly
       </FloatChip>
-      <FloatChip className="-left-6 bottom-20 hidden sm:flex" delay={2.1} icon={Check} tone="teal">
+      <FloatChip className="left-full top-[62%] ml-3 hidden xl:flex" delay={2.1} icon={Check} tone="teal">
         No host call needed
       </FloatChip>
     </div>
@@ -1509,7 +1498,7 @@ function FloatChip({
       animate={reduce ? undefined : { y: [0, -10, 0] }}
       transition={{ duration: 5 + delay, repeat: Infinity, ease: 'easeInOut', delay }}
       className={cx(
-        'absolute items-center gap-2 rounded-2xl border border-white/70 bg-white/80 px-3.5 py-2.5 text-xs font-bold text-vailo-dark shadow-[0_14px_34px_-12px_rgba(5,31,38,0.35)] backdrop-blur-xl',
+        'absolute items-center gap-2 whitespace-nowrap rounded-2xl border border-white/70 bg-white/80 px-3.5 py-2.5 text-xs font-bold text-vailo-dark shadow-[0_14px_34px_-12px_rgba(5,31,38,0.35)] backdrop-blur-xl',
         className
       )}
     >
@@ -1528,7 +1517,7 @@ function FloatChip({
 
 function Hero() {
   return (
-    <section className="relative isolate min-h-[min(100svh,920px)] overflow-hidden pb-12 pt-28 sm:pb-16 sm:pt-36">
+    <section className="relative isolate min-h-[min(100svh,920px)] overflow-x-clip overflow-y-visible pb-12 pt-28 sm:pb-16 sm:pt-36">
       <div className="absolute inset-0 z-0">
         <img
           src="/hero-villa-pool.jpg"
@@ -1570,7 +1559,7 @@ function Hero() {
                   <span className="font-extrabold tracking-tight text-vailo-gold">
                     €{FLAT_PRICE_EUR} / year
                   </span>{' '}
-                  per property, flat
+                  per property, VAT included
                 </span>
               </Link>
               <Link
@@ -1609,15 +1598,28 @@ function Hero() {
               transition={{ duration: 0.55, delay: 0.22, ease: EASE }}
               className="mx-auto mt-6 grid max-w-xl grid-cols-1 gap-x-10 gap-y-5 rounded-2xl border border-white/20 bg-white/10 p-5 text-left shadow-[0_12px_40px_-20px_rgba(5,31,38,0.45)] backdrop-blur-md sm:grid-cols-2 sm:p-6 lg:mx-0"
             >
-              {HERO_BENEFITS.map((label) => (
-                <li key={label} className="flex items-center gap-3">
-                  <span
-                    className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-vailo-gold/20 text-vailo-gold"
-                    aria-hidden
-                  >
-                    <Check className="h-3.5 w-3.5" strokeWidth={3} />
+              {HERO_BENEFITS.map((item) => (
+                <li key={item.label} className="flex items-center gap-3">
+                  {item.comingSoon ? (
+                    <span className="flex h-6 min-w-6 flex-none items-center justify-center rounded-full bg-white/15 px-1.5 text-[9px] font-extrabold uppercase tracking-wide text-vailo-gold">
+                      Soon
+                    </span>
+                  ) : (
+                    <span
+                      className="flex h-6 w-6 flex-none items-center justify-center rounded-full bg-vailo-gold/20 text-vailo-gold"
+                      aria-hidden
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={3} />
+                    </span>
+                  )}
+                  <span className="text-[14.5px] font-medium leading-snug text-white/88">
+                    {item.label}
+                    {item.comingSoon ? (
+                      <span className="ml-2 inline-flex rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-vailo-gold">
+                        Coming Soon
+                      </span>
+                    ) : null}
                   </span>
-                  <span className="text-[14.5px] font-medium leading-snug text-white/88">{label}</span>
                 </li>
               ))}
             </motion.ul>
@@ -2469,7 +2471,7 @@ function RoiCalculator() {
                   <span>
                     For {properties} {properties === 1 ? 'property' : 'properties'} we’d suggest{' '}
                     <b className="text-white">
-                      {plan.name} (€{formatInt(annualTotal)}/yr)
+                      {plan.name} (€{formatInt(annualTotal)}/yr, VAT included)
                     </b>
                     .{' '}
                     {monthsToCover !== null && (
@@ -2803,7 +2805,7 @@ function CheckinVisual() {
   return (
     <div className="rounded-2xl bg-vailo-surface p-4 ring-1 ring-vailo-dark/5">
       <div className="mb-3 flex items-center justify-between text-xs font-bold text-vailo-dark/60">
-        <span>Pre-arrival check-in</span>
+        <span>Online check-in</span>
         <span className="text-vailo-teal">100% complete</span>
       </div>
       <div className="mb-4 h-2 overflow-hidden rounded-full bg-vailo-dark/8">
@@ -2967,7 +2969,7 @@ function PricingCard({ plan }: { plan: Plan }) {
         <p className="mt-2.5 text-center text-xs font-medium text-vailo-dark/50">
           {contactUs
             ? 'Custom pricing for larger portfolios'
-            : `€${FLAT_PRICE_EUR} per property, billed annually`}
+            : STANDARD_PRICE_PER_PROPERTY_LABEL}
         </p>
       </div>
 
@@ -2976,6 +2978,14 @@ function PricingCard({ plan }: { plan: Plan }) {
           <li key={item} className="flex items-start gap-3 text-sm font-medium text-vailo-dark/80">
             <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-vailo-teal/10 text-vailo-teal">
               <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+            </span>
+            {item}
+          </li>
+        ))}
+        {PLAN_COMING_SOON.map((item) => (
+          <li key={item} className="flex items-start gap-3 text-sm font-medium text-vailo-dark/70">
+            <span className="mt-0.5 inline-flex flex-none rounded-full bg-vailo-gold/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-vailo-gold-muted">
+              Coming Soon
             </span>
             {item}
           </li>
@@ -3006,7 +3016,7 @@ function PricingSection({ id = 'pricing-overview' }: { id?: string }) {
           <SectionHeading
             eyebrow="Pricing"
             title="Simple, transparent pricing that pays for itself."
-            subtitle={`€${FLAT_PRICE_EUR} per property per year — one flat rate. Every Standard plan includes every feature. Enterprise: contact us.`}
+            subtitle={`${STANDARD_PRICE_PER_PROPERTY_LABEL}. This is the final Standard price. Standard and Enterprise include the same features. Enterprise: contact us for negotiated pricing.`}
           />
         </Reveal>
 
@@ -3783,7 +3793,14 @@ export function ImpactPage() {
                   <div className="flex items-start gap-4">
                     <p className="font-mono text-2xl font-bold tracking-tight text-vailo-teal">{cap.n}</p>
                     <div className="min-w-0 flex-1">
-                      <h3 className="text-xl font-bold leading-snug text-vailo-dark sm:text-2xl">{cap.claim}</h3>
+                      <h3 className="text-xl font-bold leading-snug text-vailo-dark sm:text-2xl">
+                        {cap.claim}
+                        {'comingSoon' in cap && cap.comingSoon ? (
+                          <span className="ml-2 inline-flex rounded-full bg-vailo-gold/15 px-2 py-0.5 align-middle text-[10px] font-extrabold uppercase tracking-wide text-vailo-gold-muted">
+                            Coming Soon
+                          </span>
+                        ) : null}
+                      </h3>
                       <p className="mt-3 max-w-3xl text-base leading-relaxed text-vailo-dark/70">{cap.mechanism}</p>
                       <p className="mt-4 rounded-xl bg-[#f3f6f5] px-4 py-3 text-sm font-semibold leading-relaxed text-vailo-dark/75 ring-1 ring-vailo-dark/6">
                         In short: {cap.formula}
@@ -3852,7 +3869,7 @@ export function HomePage() {
 export function FeaturesPage() {
   usePageMeta(
     'Features, Vailo',
-    'AI property assistant, Live Like a Local, global excursions and automated check-in, all in one guest portal.'
+    'AI property assistant, Live Like a Local, global excursions and Online check-in, all in one guest portal.'
   );
   return (
     <>
@@ -3889,14 +3906,14 @@ export function FeaturesPage() {
 export function PricingPage() {
   usePageMeta(
     'Pricing, Vailo',
-    `Simple annual pricing at €${FLAT_PRICE_EUR} per property. Earn 1/3 of Vailo’s excursion margin; keep 100% of your featured-partner margins.`
+    `Simple annual pricing at €${FLAT_PRICE_EUR} per property, VAT included. Earn 1/3 of Vailo’s excursion margin; keep 100% of your featured-partner margins.`
   );
   return (
     <>
       <PageHero
         eyebrow="Pricing"
         title="Priced to disappear into your margins."
-        subtitle={`€${FLAT_PRICE_EUR} per property per year — flat. Clear booking economics that favour the host. Enterprise: contact us.`}
+        subtitle={`${STANDARD_PRICE_PER_PROPERTY_LABEL}. Clear booking economics that favour the host. Enterprise: contact us.`}
         image="/portal-ai-chatbot-hero.png"
         imagePosition="30% 55%"
         previews={[
@@ -3958,11 +3975,11 @@ export function PricingPage() {
                 },
                 {
                   q: 'Is every plan the same product?',
-                  a: 'Yes. Standard includes every feature — guest link, QR poster, AI assistant, House Guide, Live Like a Local, Vailo excursions, and your featured partners. Enterprise is a custom conversation with us.',
+                  a: 'Yes. Standard and Enterprise include the same product features — guest link, QR poster, AI assistant, House Guide, Live Like a Local, Vailo excursions, Online check-in, and your featured partners. Booking.com and Airbnb AI messaging is Coming Soon. Enterprise is negotiated pricing for larger portfolios and agencies.',
                 },
                 {
                   q: 'How is the annual total calculated?',
-                  a: `€${FLAT_PRICE_EUR} per property per year, flat. Multiply by how many properties you manage. Enterprise is contact us for a custom plan.`,
+                  a: `${STANDARD_PRICE_PER_PROPERTY_LABEL}. This is the final Standard price, not €${FLAT_PRICE_EUR} plus VAT. Multiply by how many properties you manage. Enterprise is contact us for negotiated pricing.`,
                 },
                 {
                   q: 'What if I manage a large team already?',
@@ -4418,7 +4435,7 @@ function PlanCardPrice({ plan }: { plan: Plan }) {
         €{FLAT_PRICE_EUR}
       </p>
       <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.12em] text-vailo-dark/40">
-        per property per year
+        per property per year, VAT included
       </p>
     </div>
   );
@@ -4436,7 +4453,7 @@ function BuyPlanCard({
   const contactUs = isContactUsPlan(plan);
   const exampleLine = contactUs
     ? 'Talk to us for a custom plan'
-    : `€${FLAT_PRICE_EUR} per property, billed annually`;
+    : STANDARD_PRICE_PER_PROPERTY_LABEL;
 
   if (contactUs) {
     return (
@@ -4750,7 +4767,7 @@ function BuyCheckoutSection({
           <p className="mt-2 text-sm font-semibold text-white/85">{plan.name}</p>
           <p className="mt-0.5 text-sm text-white/60">
             {propertyCount} {propertyCount === 1 ? 'property' : 'properties'} · {unitRateLabel}
-            /pp
+            /pp, VAT included
           </p>
           <p className="mt-2 font-luxury text-3xl font-medium tracking-tight">
             €{formatInt(annualTotal)}
@@ -4983,7 +5000,7 @@ function BuyCheckoutSection({
             <div>
               <h4 className="text-sm font-extrabold text-vailo-dark">Payment</h4>
               <p className="mt-0.5 text-sm text-vailo-dark/55">
-                Annual billing · €{formatInt(annualTotal)} charged securely. Card details are
+                Annual billing · €{formatInt(annualTotal)} VAT included, charged securely. Card details are
                 entered on Stripe’s checkout when enabled.
               </p>
             </div>
@@ -5041,7 +5058,7 @@ function BuyCheckoutSection({
             </>
           ) : (
             <>
-              Pay €{formatInt(annualTotal)}/yr & activate
+              Pay €{formatInt(annualTotal)}/yr, VAT included & activate
               <ArrowRight className="h-4 w-4" aria-hidden />
             </>
           )}
@@ -5102,6 +5119,14 @@ function BuySetupPromiseSection({
               <li key={item} className="flex items-start gap-3 text-sm font-medium text-vailo-dark/80">
                 <span className="mt-0.5 flex h-5 w-5 flex-none items-center justify-center rounded-full bg-vailo-teal/10 text-vailo-teal">
                   <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+                </span>
+                {item}
+              </li>
+            ))}
+            {PLAN_COMING_SOON.map((item) => (
+              <li key={item} className="flex items-start gap-3 text-sm font-medium text-vailo-dark/70">
+                <span className="mt-0.5 inline-flex flex-none rounded-full bg-vailo-gold/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-vailo-gold-muted">
+                  Coming Soon
                 </span>
                 {item}
               </li>
@@ -5203,7 +5228,7 @@ function BuyPropertyCountBar({
             </p>
             <p className="mt-1 text-2xl font-extrabold tracking-tight text-white">{unitRateLabel}</p>
             <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">
-              per property per year
+              per property per year, VAT included
             </p>
             <p className="mt-1 text-xs text-white/40">{plan.propertiesLabel}</p>
           </div>
@@ -5402,7 +5427,7 @@ export function BuyPlanPage() {
           <SectionHeading
             eyebrow="Buy a plan"
             title="Choose the plan that fits your portfolio."
-            subtitle={`Standard is €${FLAT_PRICE_EUR} per property per year — flat. Set how many properties you need, then checkout. Enterprise: contact us.`}
+            subtitle={`Standard is ${STANDARD_PRICE_PER_PROPERTY_LABEL}. Set how many properties you need, then checkout. Enterprise: contact us.`}
           />
         </Reveal>
 

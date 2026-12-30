@@ -42,7 +42,11 @@ const shouldInitAppCheck =
   !isStagingEnv &&
   (!import.meta.env.DEV || import.meta.env.VITE_ENABLE_APP_CHECK === "true");
 
-if (shouldInitAppCheck) {
+const appCheckSiteKey = String(
+  import.meta.env.VITE_FIREBASE_APPCHECK_SITE_KEY || "6Lcpg_csAAAAALbY_wG78s4Ij1IU2MhUIUDbzaN5"
+).trim();
+
+if (shouldInitAppCheck && appCheckSiteKey) {
   const debugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN as string | undefined;
   if (import.meta.env.DEV && debugToken?.trim()) {
     (globalThis as { FIREBASE_APPCHECK_DEBUG_TOKEN?: string }).FIREBASE_APPCHECK_DEBUG_TOKEN =
@@ -50,7 +54,7 @@ if (shouldInitAppCheck) {
   }
 
   initializeAppCheck(app, {
-    provider: new ReCaptchaEnterpriseProvider("6Lcpg_csAAAAALbY_wG78s4Ij1IU2MhUIUDbzaN5"),
+    provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey),
     isTokenAutoRefreshEnabled: true,
   });
 }

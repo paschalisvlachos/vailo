@@ -58,7 +58,7 @@ const MAX_COUNTRY = 80;
 const MAX_PASSWORD = 128;
 const MAX_PROPERTIES = 200;
 
-/** Mirror of src/lib/websiteRoi.ts — keep in sync. */
+/** Mirror of src/lib/websiteRoi.ts — keep in sync. VAT included; do not add tax again. */
 const FLAT_PRICE_EUR = 35;
 const PLAN_RATES = {
   standard: { min: 1, max: MAX_PROPERTIES, eur: FLAT_PRICE_EUR, name: "Standard" },
@@ -868,7 +868,7 @@ function registerPlanPurchase({ firestore, auth, logger, firebaseExports }) {
                     name: `Vailo ${payload.planName}`,
                     description: `${payload.propertyCount} ${
                       payload.propertyCount === 1 ? "property" : "properties"
-                    } · €${payload.unitRateEur.toFixed(payload.unitRateEur % 1 === 0 ? 0 : 2)} per property per year`,
+                    } · €${payload.unitRateEur.toFixed(payload.unitRateEur % 1 === 0 ? 0 : 2)} per property per year, VAT included`,
                   },
                 },
               },

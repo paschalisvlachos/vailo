@@ -13,8 +13,8 @@ export const GUEST_PORTAL_Z = {
 } as const;
 
 /**
- * Full-screen guest tab shells. In admin mobile-frame preview the bottom nav is
- * `absolute` inside the phone chrome, so tabs must be `absolute` too — `fixed`
+ * Full-screen guest tab shells. In admin mobile-frame preview the bottom nav
+ * stays inside the phone chrome, so tabs must be `absolute` too — `fixed`
  * escapes the frame, collapses the parent, and hides the nav.
  */
 export function guestSubviewPositionClass(isMobileFramePreview = false): string {

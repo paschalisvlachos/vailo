@@ -205,6 +205,17 @@ export async function grantAdminGuestPortalPreviewCallable(
   return res.data;
 }
 
+export async function fetchBrochureListingImageCallable(
+  url: string,
+  propertyId: string,
+  typeId: string
+): Promise<{ contentType: string; dataBase64: string }> {
+  const res = await call<{ contentType: string; dataBase64: string }>(
+    'fetchBrochureListingImage'
+  )({ url, propertyId, typeId });
+  return res.data;
+}
+
 export async function verifyGuestTesterCodeCallable(
   propertyId: string,
   typeId: string,

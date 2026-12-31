@@ -22,15 +22,14 @@ import {
   slugFromPropertyTypeName,
 } from '../../../lib/guestPortalSlug';
 import { buildAdminGuestPortalPreviewUrl } from '../../../lib/guestAccess';
-import {
-  buildGuestPortalPublicListingUrl,
-  downloadGuestPortalQrCode,
-  guestPortalQrFilename,
-} from '../../../lib/guestPortalQrCode';
+import { buildGuestPortalPublicListingUrl } from '../../../lib/guestPortalQrCode';
+import { downloadListingBrochure } from '../../../lib/listingBrochure';
+import type { BrochureFormat } from '../../../lib/listingBrochureLayout';
 import { useToast } from '../../../context/ToastContext';
 import { AdminButton, AdminCard } from '../../../components/admin/AdminPageHeader';
 import AddListingModeMenu from '../../../components/admin/AddListingModeMenu';
 import GuestPortalPhonePreviewModal from '../../../components/admin/GuestPortalPhonePreviewModal';
+import ListingBrochureActions from '../../../components/admin/ListingBrochureActions';
 import { ensurePersistablePhotoUrl } from '../../../lib/adminPhotoUrl';
 import { adminPath } from '../../../lib/adminRoutes';
 import { httpsCallable } from 'firebase/functions';
@@ -47,7 +46,6 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Loader2,
-  QrCode,
   Rows3,
   Smartphone,
   Copy,
@@ -187,7 +185,11 @@ export default function PropertyTypes() {
   // Photo upload state
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
-  const [qrDownloadingId, setQrDownloadingId] = useState<string | null>(null);
+  const [brochureBusy, setBrochureBusy] = useState<{
+    listingId: string;
+    format: BrochureFormat;
+  } | null>(null);
+  const brochureInFlightRef = useRef(new Set<string>());
   const [copiedUrlTypeId, setCopiedUrlTypeId] = useState<string | null>(null);
   const [cloningTypeId, setCloningTypeId] = useState<string | null>(null);
   const [copyingListingId, setCopyingListingId] = useState<string | null>(null);
@@ -767,6 +769,16 @@ export default function PropertyTypes() {
     openTypeEditor(typeData);
   };
 
+  const typePendingLocked = (type: (typeof propertyTypes)[0]) => {
+    const billingStatus =
+      parseListingBillingStatus(type.billingStatus) || listingBillingById[type.id] || null;
+    return isListingBillingLocked(
+      type.billingStatus,
+      property?.listingCapacityExpiresAt,
+      billingStatus
+    );
+  };
+
   const handleDeleteClick = async (typeId: string, typeName: string) => {
     if (isListingOnly) {
       toast.error('You cannot delete property listings.');
@@ -798,6 +810,7 @@ export default function PropertyTypes() {
       toast.error('You cannot create new property listings.');
       return;
     }
+    if (typePendingLocked(type)) return;
     if (
       !isPlatformAdmin &&
       hasPendingListingPayment(
@@ -846,6 +859,7 @@ export default function PropertyTypes() {
 
   const handleCopyListingForPaste = async (type: (typeof propertyTypes)[0]) => {
     if (!isPlatformAdmin) return;
+    if (typePendingLocked(type)) return;
     setCopyingListingId(type.id);
     try {
       const clip = await capturePropertyListingForCopy({
@@ -1115,22 +1129,42 @@ export default function PropertyTypes() {
     }
   };
 
-  const handleDownloadQr = async (type: (typeof propertyTypes)[0]) => {
+  const handleDownloadBrochure = async (
+    type: (typeof propertyTypes)[0],
+    format: BrochureFormat
+  ) => {
     const url = buildGuestPortalPublicListingUrl(property, type);
     if (!url) {
-      toast.warning('Set property and unit URL slugs before downloading the QR code.');
+      toast.warning('Set property and unit URL slugs before downloading a brochure.');
       return;
     }
-
-    setQrDownloadingId(type.id);
+    if (typePendingLocked(type)) return;
+    if (brochureInFlightRef.current.has(type.id)) return;
+    brochureInFlightRef.current.add(type.id);
+    setBrochureBusy({ listingId: type.id, format });
     try {
-      await downloadGuestPortalQrCode(url, guestPortalQrFilename(property, type));
-      toast.success('QR code downloaded.');
+      await downloadListingBrochure({
+        propertyId,
+        listingId: type.id,
+        propertySlug: property.urlSlug,
+        listing: {
+          urlSlug: type.urlSlug,
+          typeSlug: type.typeSlug,
+          propertyTypeName: type.propertyTypeName,
+        },
+        publicGuestUrl: url,
+        format,
+      });
+      toast.success(`${format} brochure downloaded.`);
     } catch (error) {
-      console.error(error);
-      toast.error('Failed to generate QR code.');
+      const message =
+        error instanceof Error && error.message
+          ? error.message
+          : 'Failed to download brochure.';
+      toast.error(message);
     } finally {
-      setQrDownloadingId(null);
+      brochureInFlightRef.current.delete(type.id);
+      setBrochureBusy((current) => (current?.listingId === type.id ? null : current));
     }
   };
 
@@ -1147,6 +1181,7 @@ export default function PropertyTypes() {
   };
 
   const openPhonePreview = (type: (typeof propertyTypes)[0]) => {
+    if (typePendingLocked(type)) return;
     const propSlug = formatGuestSlug(property.urlSlug);
     const unitSlug = getTypePublicSlug(type);
     if (!propSlug || !unitSlug) {
@@ -1666,7 +1701,7 @@ export default function PropertyTypes() {
                           onClick={() => handleEditClick(type)}
                           disabled={pendingLocked}
                           title={pendingLocked ? pendingLockTitle : undefined}
-                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
+                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                         >
                           <Pencil size={14} className="mr-1.5" /> Edit
                         </button>
@@ -1686,7 +1721,7 @@ export default function PropertyTypes() {
                                   ? addListingDisabledTitle
                                   : undefined
                             }
-                            className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
+                            className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                           >
                             {cloningTypeId === type.id ? (
                               <Loader2 size={14} className="mr-1.5 animate-spin" />
@@ -1701,7 +1736,7 @@ export default function PropertyTypes() {
                             type="button"
                             onClick={() => void handleCopyListingForPaste(type)}
                             disabled={copyingListingId === type.id || pendingLocked}
-                            className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
+                            className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                             title={
                               pendingLocked
                                 ? pendingLockTitle
@@ -1716,28 +1751,29 @@ export default function PropertyTypes() {
                             Copy listing
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() => void handleDownloadQr(type)}
-                          disabled={qrDownloadingId === type.id}
-                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark disabled:opacity-50"
-                        >
-                          {qrDownloadingId === type.id ? (
-                            <Loader2 size={14} className="mr-1.5 animate-spin" />
-                          ) : (
-                            <QrCode size={14} className="mr-1.5" />
-                          )}
-                          Download QR
-                        </button>
+                        <ListingBrochureActions
+                          listingName={type.propertyTypeName}
+                          busyFormat={
+                            brochureBusy && brochureBusy.listingId === type.id
+                              ? brochureBusy.format
+                              : null
+                          }
+                          disabled={pendingLocked}
+                          title={pendingLocked ? pendingLockTitle : undefined}
+                          onDownload={(format) => void handleDownloadBrochure(type, format)}
+                        />
                         <button
                           type="button"
                           onClick={() => openPhonePreview(type)}
-                          className={`p-2 rounded-lg ${
-                            phonePreview?.listingKey === `${propertyId}-${type.id}`
-                              ? 'text-vailo-teal bg-vailo-teal/10'
-                              : 'text-vailo-teal hover:bg-vailo-teal/5'
+                          disabled={pendingLocked}
+                          className={`p-2 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed ${
+                            pendingLocked
+                              ? 'text-vailo-teal'
+                              : phonePreview?.listingKey === `${propertyId}-${type.id}`
+                                ? 'text-vailo-teal bg-vailo-teal/10 cursor-pointer'
+                                : 'text-vailo-teal hover:bg-vailo-teal/5 cursor-pointer'
                           }`}
-                          title="Guest portal preview"
+                          title={pendingLocked ? pendingLockTitle : 'Guest portal preview'}
                         >
                           <Smartphone size={18} />
                         </button>
@@ -1745,7 +1781,7 @@ export default function PropertyTypes() {
                           <button
                             type="button"
                             onClick={() => handleDeleteClick(type.id, type.propertyTypeName)}
-                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
                             title="Delete listing"
                           >
                             <Trash2 size={16} />
@@ -1867,7 +1903,7 @@ export default function PropertyTypes() {
                         onClick={() => handleEditClick(type)}
                         disabled={pendingLocked}
                         title={pendingLocked ? pendingLockTitle : undefined}
-                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
+                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                       >
                         <Pencil size={14} className="mr-1.5" /> Edit
                       </button>
@@ -1887,7 +1923,7 @@ export default function PropertyTypes() {
                                 ? addListingDisabledTitle
                                 : undefined
                           }
-                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50"
+                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                         >
                           {cloningTypeId === type.id ? (
                             <Loader2 size={14} className="mr-1.5 animate-spin" />
@@ -1902,7 +1938,7 @@ export default function PropertyTypes() {
                           type="button"
                           onClick={() => void handleCopyListingForPaste(type)}
                           disabled={copyingListingId === type.id || pendingLocked}
-                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50"
+                          className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-vailo-teal"
                           title={
                             pendingLocked
                               ? pendingLockTitle
@@ -1917,30 +1953,30 @@ export default function PropertyTypes() {
                           Copy listing
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void handleDownloadQr(type)}
-                        disabled={qrDownloadingId === type.id}
-                        className="flex items-center text-sm font-medium text-vailo-teal hover:text-vailo-dark transition-colors disabled:opacity-50"
-                        title={buildGuestPortalPublicListingUrl(property, type) || undefined}
-                      >
-                        {qrDownloadingId === type.id ? (
-                          <Loader2 size={14} className="mr-1.5 animate-spin" />
-                        ) : (
-                          <QrCode size={14} className="mr-1.5" />
-                        )}
-                        Download QR
-                      </button>
+                      <ListingBrochureActions
+                        listingName={type.propertyTypeName}
+                        busyFormat={
+                          brochureBusy && brochureBusy.listingId === type.id
+                            ? brochureBusy.format
+                            : null
+                        }
+                        disabled={pendingLocked}
+                        title={pendingLocked ? pendingLockTitle : undefined}
+                        onDownload={(format) => void handleDownloadBrochure(type, format)}
+                      />
                       <div className="flex items-center gap-1 ml-auto">
                         <button
                           type="button"
                           onClick={() => openPhonePreview(type)}
-                          className={`p-2 rounded-lg transition-colors ${
-                            phonePreview?.listingKey === `${propertyId}-${type.id}`
-                              ? 'text-vailo-teal bg-vailo-teal/10'
-                              : 'text-vailo-teal hover:text-vailo-dark hover:bg-vailo-teal/5'
+                          disabled={pendingLocked}
+                          className={`p-2 rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                            pendingLocked
+                              ? 'text-vailo-teal'
+                              : phonePreview?.listingKey === `${propertyId}-${type.id}`
+                                ? 'text-vailo-teal bg-vailo-teal/10 cursor-pointer'
+                                : 'text-vailo-teal hover:text-vailo-dark hover:bg-vailo-teal/5 cursor-pointer'
                           }`}
-                          title="Guest portal preview"
+                          title={pendingLocked ? pendingLockTitle : 'Guest portal preview'}
                         >
                           <Smartphone size={18} />
                         </button>
@@ -1948,7 +1984,8 @@ export default function PropertyTypes() {
                           <button
                             type="button"
                             onClick={() => handleDeleteClick(type.id, type.propertyTypeName)}
-                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
+                            title="Delete listing"
                           >
                             <Trash2 size={16} />
                           </button>
@@ -2088,7 +2125,7 @@ export default function PropertyTypes() {
               onClick={() => void handleCloneClick(editingType)}
               disabled={cloningTypeId === editingType.id || addListingBlocked}
               title={addListingBlocked ? addListingDisabledTitle : undefined}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-vailo-teal hover:bg-vailo-teal/5 rounded-lg disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-vailo-teal hover:bg-vailo-teal/5 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {cloningTypeId === editingType.id ? (
                 <Loader2 size={16} className="animate-spin" />
@@ -2107,19 +2144,17 @@ export default function PropertyTypes() {
             {copiedUrlTypeId === editingTypeId ? <Check size={16} /> : <Link2 size={16} />}
             URL
           </button>
-          <button
-            type="button"
-            onClick={() => editingType && handleDownloadQr(editingType)}
-            disabled={!editingType || qrDownloadingId === editingTypeId}
-            className="inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-vailo-teal hover:bg-vailo-teal/5 rounded-lg disabled:opacity-50"
-          >
-            {qrDownloadingId === editingTypeId ? (
-              <Loader2 size={16} className="animate-spin" />
-            ) : (
-              <QrCode size={16} />
-            )}
-            QR
-          </button>
+          {editingType ? (
+            <ListingBrochureActions
+              listingName={editingType.propertyTypeName}
+              busyFormat={
+                brochureBusy && brochureBusy.listingId === editingType.id
+                  ? brochureBusy.format
+                  : null
+              }
+              onDownload={(format) => void handleDownloadBrochure(editingType, format)}
+            />
+          ) : null}
         </div>
       </div>
 

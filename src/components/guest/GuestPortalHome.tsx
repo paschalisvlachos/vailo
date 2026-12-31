@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   BookOpen,
   Baby,
@@ -39,6 +39,7 @@ import { offeringMatchesArrangeAndBook } from '../../lib/excursionCategories';
 import type { GuestExcursionListing } from '../../lib/guestExcursions';
 import type { FeaturedKey, FeaturedPreviewsMap } from '../../lib/houseGuidePortal';
 import type { GuestLocale, GuestLocaleKey } from '../../lib/guestLocale';
+import { sharedGuestHomeTileHeight } from '../../lib/guestHomeTiles';
 
 type LocaleOption = { code: string; label: string; nativeLabel: string };
 
@@ -249,6 +250,50 @@ export default function GuestPortalHome(props: Props) {
     bookArrangeCategories.length > 0 || bookArrangeCategoriesLoading;
 
   const showLanguage = localeOptions.length > 1;
+  const tilesRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const grid = tilesRef.current;
+    if (!grid) return;
+
+    let applying = false;
+    const apply = () => {
+      if (applying) return;
+      applying = true;
+      const tiles = Array.from(grid.querySelectorAll<HTMLElement>(':scope > [data-guest-home-tile]'));
+      tiles.forEach((tile) => {
+        tile.style.height = 'auto';
+        tile.style.minHeight = '0px';
+      });
+      const nextHeight = sharedGuestHomeTileHeight(
+        tiles.map((tile) => tile.getBoundingClientRect().height)
+      );
+      const next = `${nextHeight}px`;
+      tiles.forEach((tile) => {
+        tile.style.height = next;
+        tile.style.minHeight = next;
+      });
+      applying = false;
+    };
+
+    apply();
+    const observer = new ResizeObserver(() => apply());
+    observer.observe(grid);
+    window.addEventListener('resize', apply);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', apply);
+    };
+  }, [
+    showCheckInPromo,
+    checkInComplete,
+    checkInContinue,
+    locale,
+    liveLikeLocalHeroUrl,
+    heroPhoto,
+    checkInStayLabel,
+  ]);
+
   const checkInCardSubtitle = checkInComplete
     ? checkInStayLabel || t('checkInPromoDoneTitle')
     : checkInContinue
@@ -257,13 +302,16 @@ export default function GuestPortalHome(props: Props) {
 
   return (
     <>
-      <section className="relative z-10 mx-auto w-full max-w-[576px]">
+      <section
+        className="relative z-10 mx-auto w-full max-w-[576px]"
+        data-guest-portal-home="1"
+      >
         <div
           className={`relative bg-[#F7F7F5] ${
             isMobileFramePreview ? 'md:rounded-t-[30px] overflow-hidden' : ''
           }`}
         >
-          <div className="absolute inset-x-0 top-0 z-0 h-[212px] overflow-hidden">
+          <div className="absolute inset-0 z-0 min-h-[212px] overflow-hidden">
             {heroPhoto ? (
               <MirroredPhotoImg
                 src={heroPhoto}
@@ -282,7 +330,7 @@ export default function GuestPortalHome(props: Props) {
             <div className="absolute inset-0 bg-gradient-to-b from-[#041C1E]/50 via-[#041C1E]/5 to-[#041C1E]/20" />
           </div>
 
-          <div className={`relative z-10 mx-auto px-3 pt-3 flex flex-col ${column}`}>
+          <div className={`relative z-10 mx-auto min-h-[212px] px-3 pt-3 pb-4 flex flex-col ${column}`}>
             <div className="hidden">{pwaBanner}</div>
 
             <div className="grid grid-cols-[1fr_auto_1fr] items-center">
@@ -344,8 +392,12 @@ export default function GuestPortalHome(props: Props) {
         </div>
       </section>
 
-      <div className={`mx-auto relative z-20 flex flex-col gap-3 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] ${column} ${contentPadding}`}>
-        <div className="grid grid-cols-2 gap-3 items-stretch [&>*]:min-w-0">
+      <div className={`mx-auto relative z-20 -mt-5 flex flex-col gap-3 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] ${column} ${contentPadding}`}>
+        <div
+          ref={tilesRef}
+          data-guest-home-tiles="1"
+          className="grid grid-cols-2 gap-3 items-stretch [&>*]:min-w-0"
+        >
           {showCheckInPromo && (
             <CheckInPromoCard
               title={t('checkInHomeTitle')}
@@ -361,18 +413,21 @@ export default function GuestPortalHome(props: Props) {
             subtitle={t('liveLikeLocalHomeSub')}
             photoUrl={liveLikeLocalHeroUrl || heroPhoto}
             onClick={() => onLiveLikeLocal()}
+            tileId="live-like-local"
           />
           <DestinationCard
             title={t('bookArrangeHomeTitle')}
             subtitle={t('bookArrangeHomeSub')}
             photoUrl="/portal-book-arrange-hero.png"
             onClick={() => onBookArrange()}
+            tileId="experiences"
           />
           <DestinationCard
             title={t('assistantProperty')}
             subtitle={t('assistantPropertySub')}
             photoUrl="/portal-ai-chatbot-hero.png"
             onClick={onAssistant}
+            tileId="ai-assistant"
           />
         </div>
 
@@ -642,7 +697,9 @@ function CheckInPromoCard({
     <button
       type="button"
       onClick={onClick}
-      className="relative isolate h-full w-full min-h-[168px] min-w-0 overflow-hidden rounded-[0.7rem] border border-[#C5A059]/45 bg-[#004845] px-2.5 py-2.5 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
+      data-guest-home-tile="check-in"
+      aria-label={`${title}. ${cta}. ${unlock}`}
+      className="relative isolate h-full w-full min-h-[140px] min-w-0 overflow-hidden rounded-[0.7rem] border border-[#C5A059]/45 bg-[#004845] px-2.5 py-2 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
     >
       {photoUrl ? (
         <img
@@ -656,26 +713,22 @@ function CheckInPromoCard({
         aria-hidden
         className="pointer-events-none absolute inset-0 -z-10 bg-[linear-gradient(105deg,rgba(0,72,69,0.98)_0%,rgba(0,72,69,0.9)_52%,rgba(0,54,53,0.82)_100%)]"
       />
-      <span
-        aria-hidden
-        className="pointer-events-none absolute -right-8 -top-12 -z-10 h-28 w-28 rounded-full border border-[#D4B57A]/10"
-      />
       <span className="relative z-10 flex h-full flex-col">
         <span className="flex items-center gap-2">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#C5A059] text-white">
-            <Trophy size={15} />
+          <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#C5A059] text-white">
+            <Trophy size={14} />
           </span>
-          <span className="min-w-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#D4B57A] leading-tight">
+          <span className="min-w-0 text-[13px] font-semibold leading-tight text-[#D4B57A]">
             {title}
           </span>
         </span>
-        <span className="mt-3 flex w-full items-center justify-center rounded-lg bg-[#E7C46F] px-1.5 py-2.5 text-center text-[11px] font-medium leading-tight text-[#0A2F32]">
+        <span className="mt-2 flex w-full items-center justify-center rounded-lg bg-[#E7C46F] px-1.5 py-2 text-center text-[12px] font-medium leading-tight text-[#0A2F32]">
           <span>{cta.replace(/-/g, '\u2011')}</span>
-          <ChevronRight size={12} className="ml-0.5 shrink-0" />
+          <ChevronRight size={13} className="ml-0.5 shrink-0" />
         </span>
-        <span className="mt-2.5 text-[11px] leading-snug text-white/75">{unlock.replace(/-/g, '\u2011')}</span>
-        <span className="mt-auto border-t border-white/10 pt-1.5">
-          <span className="inline-flex items-start gap-1 text-[10px] font-medium leading-snug tracking-wide text-white/50">
+        <span className="sr-only">{unlock.replace(/-/g, '\u2011')}</span>
+        <span className="mt-auto pt-1.5">
+          <span className="inline-flex items-start gap-1 text-[11px] font-medium leading-tight text-white/60">
             <Shield size={11} className="mt-px shrink-0 text-[#7FC3BD]" />
             <span>{trust.replace(/-/g, '\u2011')}</span>
           </span>
@@ -692,6 +745,7 @@ function DestinationCard({
   photoUrl,
   icon,
   onClick,
+  tileId,
 }: {
   title: string;
   subtitle: string;
@@ -699,12 +753,14 @@ function DestinationCard({
   photoUrl?: string;
   icon?: ReactNode;
   onClick: () => void;
+  tileId: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="relative h-full w-full min-h-[168px] min-w-0 rounded-[0.7rem] overflow-hidden border border-white/60 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
+      data-guest-home-tile={tileId}
+      className="relative h-full w-full min-h-[140px] min-w-0 rounded-[0.7rem] overflow-hidden border border-white/60 text-left shadow-[0_10px_24px_-14px_rgba(4,28,30,0.5)]"
     >
       {photoUrl ? (
         <img src={photoUrl} alt="" className="absolute inset-0 w-full h-full object-cover" />
@@ -722,25 +778,25 @@ function DestinationCard({
         className="pointer-events-none absolute inset-x-0 top-0 h-[58%] bg-[radial-gradient(120%_90%_at_50%_0%,rgba(0,0,0,0.72)_0%,rgba(0,0,0,0.35)_48%,transparent_78%)]"
       />
       {icon ? (
-        <span className="absolute top-3 left-3 h-[25px] w-[25px] rounded-[0.6rem] bg-[#C5A059] text-white flex items-center justify-center shadow-[0_4px_12px_rgba(197,160,89,0.35)]">
+        <span className="absolute top-2.5 left-2.5 h-[22px] w-[22px] rounded-[0.55rem] bg-[#C5A059] text-white flex items-center justify-center shadow-[0_4px_12px_rgba(197,160,89,0.35)]">
           {icon}
         </span>
       ) : null}
-      <span className="absolute top-3 left-3 right-3 drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
-        <span className="block font-luxury text-white text-[clamp(16px,4.4vw,20.4px)] leading-tight break-words [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
+      <span className="absolute top-2.5 left-2.5 right-2.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
+        <span className="block font-luxury text-white text-[16px] leading-tight break-words [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]">
           {title}
         </span>
-        <span className="mt-0.5 line-clamp-3 text-white/92 text-[clamp(12px,3.1vw,15px)] leading-snug break-words [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
+        <span className="mt-0.5 line-clamp-2 text-white/92 text-[12px] leading-snug break-words [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
           {subtitle}
         </span>
         {detail ? (
-          <span className="block text-white/92 text-[clamp(13.2px,2.64vw,15px)] leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
+          <span className="block text-white/92 text-[12px] leading-snug [text-shadow:0_1px_2px_rgba(0,0,0,0.5)]">
             {detail}
           </span>
         ) : null}
       </span>
-      <span className="absolute bottom-3 right-3 h-8 w-8 rounded-full border border-[#D9B459] bg-[#073D3B]/45 text-[#E5BD62] flex items-center justify-center backdrop-blur-sm">
-        <ChevronRight size={16} />
+      <span className="absolute bottom-2.5 right-2.5 h-7 w-7 rounded-full border border-[#D9B459] bg-[#073D3B]/45 text-[#E5BD62] flex items-center justify-center backdrop-blur-sm">
+        <ChevronRight size={15} />
       </span>
     </button>
   );

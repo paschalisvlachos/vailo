@@ -2618,6 +2618,9 @@ exports.provisionOwnerAuth = onCall(
 const { registerGuestPortalAccess } = require("./guestPortalAccess");
 registerGuestPortalAccess({ firestore, logger, firebaseExports: exports });
 
+const { registerBrochureImage } = require("./brochureImage");
+registerBrochureImage({ firebaseExports: exports, firestore });
+
 const { registerGuestPreArrival } = require("./guestPreArrival");
 registerGuestPreArrival({ firestore, firebaseExports: exports });
 

@@ -195,9 +195,9 @@
   "pricing": {
     "eyebrow": "Pricing",
     "title": "Simple flat pricing",
-    "lead": "€35 per property per year — one flat rate. Larger portfolios: contact us and we’ll tailor a plan.",
-    "card1Title": "€35 / property / year",
-    "card1P": "One flat annual rate for every property on Standard. No volume ladders, no hidden tiers.",
+    "lead": "€35 per property per year, VAT included — the final Standard price. Larger portfolios: contact us and we’ll tailor a plan.",
+    "card1Title": "€35 / property / year, VAT included",
+    "card1P": "One annual rate for every property on Standard. VAT is included. No volume ladders, no hidden tiers.",
     "card2Title": "No hidden fees",
     "card2P": "What we agree on is clear from day one — no surprise line items at the end of the month.",
     "card3Title": "Larger portfolios: contact us",

@@ -161,11 +161,12 @@ export function buildAdminGuestPortalPreviewUrl(
   propertySlug: string,
   typeSlug: string,
   typeId: string,
-  options?: { mobileFrame?: boolean }
+  options?: { mobileFrame?: boolean; brochureCapture?: boolean }
 ): string {
   const base = origin.replace(/\/$/, '');
   const qs = new URLSearchParams({ typeId, adminPreview: '1' });
   if (options?.mobileFrame) qs.set('previewFrame', 'mobile');
+  if (options?.brochureCapture) qs.set('brochureCapture', '1');
   return `${base}/${propertySlug}/${typeSlug}?${qs.toString()}`;
 }
 

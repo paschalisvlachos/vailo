@@ -25,10 +25,16 @@ export function useGuestPwaManifest(propertyName?: string, typeName?: string) {
       theme_color: '#0B4F5C',
       icons: [
         {
-          src: '/vailoLogo.png',
+          src: '/favicon_io/android-chrome-192x192.png',
+          sizes: '192x192',
+          type: 'image/png',
+          purpose: 'any',
+        },
+        {
+          src: '/favicon_io/android-chrome-512x512.png',
           sizes: '512x512',
           type: 'image/png',
-          purpose: 'any maskable',
+          purpose: 'any',
         },
       ],
     };
@@ -52,7 +58,7 @@ export function useGuestPwaManifest(propertyName?: string, typeName?: string) {
       appleIcon.setAttribute('data-vailo-apple-icon', 'true');
       document.head.appendChild(appleIcon);
     }
-    appleIcon.href = '/vailoLogo.png';
+    appleIcon.href = '/favicon_io/apple-touch-icon.png';
 
     let themeMeta = document.querySelector<HTMLMetaElement>('meta[data-vailo-theme]');
     if (!themeMeta) {

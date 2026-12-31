@@ -3,8 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { auth } from "./lib/firebase";
 import { isGuestPortalUrlPath } from "./lib/guestAccess";
-import { isWebsitePathname } from "./lib/websiteRoutes";
 import GuestPortalLoadingScreen from "./components/guest/GuestPortalLoadingScreen";
+import NotFoundPage from "./pages/NotFoundPage";
 import AdminAuthenticatedShell from "./components/admin/AdminAuthenticatedShell";
 import PropertiesPage from "./pages/admin/properties/PropertiesPage";
 import PropertyFormPage from "./pages/admin/properties/PropertyFormPage";
@@ -109,7 +109,7 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(() =>
     typeof window !== "undefined"
-      ? !isGuestPortalUrlPath(window.location.pathname) && !isWebsitePathname(window.location.pathname)
+      ? window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/")
       : true
   );
 
@@ -279,6 +279,8 @@ export default function App() {
             </Suspense>
           }
         />
+
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </BrowserRouter>
     </ToastProvider>

@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: After tests pass, deploy Firebase Hosting to
+        description: After tests, build, and functions lint pass, deploy Firebase Hosting to
         type: choice
         options:
           - none
@@ -46,8 +46,56 @@ jobs:
         working-directory: functions
         run: npm test
 
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install App Dependencies
+        run: npm ci
+
+      # Compile check only. Deploy workflows rebuild with environment secrets.
+      - name: Build App
+        run: npm run build
+
+  functions-lint:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      # ESLint 8 in functions/ walks up to the root eslint.config.js, which
+      # imports root packages such as @eslint/js. Install both lockfiles.
+      - name: Install App Dependencies
+        run: npm ci
+
+      - name: Install Functions Dependencies
+        working-directory: functions
+        run: npm ci
+
+      - name: Lint Cloud Functions
+        run: npm --prefix functions run lint
+
   deploy-staging:
-    needs: unit
+    needs: [unit, build, functions-lint]
     if: |
       github.event_name != 'pull_request' &&
       (
@@ -58,7 +106,7 @@ jobs:
     secrets: inherit
 
   deploy-production:
-    needs: unit
+    needs: [unit, build, functions-lint]
     if: |
       github.event_name != 'pull_request' &&
       (

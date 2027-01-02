@@ -2688,3 +2688,11 @@ registerViatorPartnerApi({ firebaseExports: exports });
 
 const { registerPartnerAgreement } = require("./partnerAgreement");
 registerPartnerAgreement({ firestore, firebaseExports: exports });
+
+const { registerPasswordReset } = require("./passwordReset");
+registerPasswordReset({
+  firestore,
+  auth: admin.auth(),
+  logger,
+  firebaseExports: exports,
+});

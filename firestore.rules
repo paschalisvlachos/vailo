@@ -3,17 +3,83 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // This rule allows anyone with your Firestore database reference to view, edit,
-    // and delete all data in your Firestore database. It is useful for getting
-    // started, but it is configured to expire after 30 days because it
-    // leaves your app open to attackers. At that time, all client
-    // requests to your Firestore database will be denied.
-    //
-    // Make sure to write security rules for your app before that time, or else
-    // all client requests to your Firestore database will be denied until you Update
-    // your rules
+    // Listing-import drafts / jobs: clients may read when they own the property
+    // (or are platform admin). Writes are server-only (Admin SDK).
+    // NOTE (step 2 follow-up): while the global open rule below still matches,
+    // Firestore ORs overlapping allows — so client write:false here is NOT
+    // effective yet. Do not tighten the global rule in this step.
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function importPropertyDoc(propertyId) {
+      return get(/databases/$(database)/documents/properties/$(propertyId)).data;
+    }
+
+    function importCallerOwnerDoc() {
+      return get(/databases/$(database)/documents/owners/$(request.auth.uid)).data;
+    }
+
+    function canReadPropertyImport(propertyId) {
+      return isSignedIn() && (
+        importPropertyDoc(propertyId).ownerId == request.auth.uid ||
+        (
+          exists(/databases/$(database)/documents/owners/$(request.auth.uid)) &&
+          importCallerOwnerDoc().role == 'admin'
+        )
+      );
+    }
+
+    match /properties/{propertyId}/importDrafts/{jobId} {
+      allow read: if canReadPropertyImport(propertyId);
+      allow write: if false;
+    }
+
+    match /properties/{propertyId}/importJobs/{jobId} {
+      allow read: if canReadPropertyImport(propertyId);
+      // job.usage and all job fields: Admin SDK (server) only
+      allow write: if false;
+    }
+
+    function isPlatformAdminUser() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/owners/$(request.auth.uid)) &&
+        importCallerOwnerDoc().role == 'admin';
+    }
+
+    // Agency may read own monthly usage; counters + importQuotaPerMonth are Admin SDK only.
+    match /owners/{ownerId} {
+      allow read: if isSignedIn() && (
+        request.auth.uid == ownerId || isPlatformAdminUser()
+      );
+      // Owner may update own profile fields, but never importQuotaPerMonth (server-only).
+      allow create, delete: if false;
+      allow update: if isSignedIn() &&
+        request.auth.uid == ownerId &&
+        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['importQuotaPerMonth']);
+
+      match /usage/{monthId} {
+        allow read: if isSignedIn() && (
+          request.auth.uid == ownerId || isPlatformAdminUser()
+        );
+        allow write: if false;
+      }
+    }
+
+    // Kill switch only — signed-in clients may read platform/settings for UI gating.
+    // Other platform/* docs stay Admin SDK (no client read). Writes Admin SDK only.
+    match /platform/settings {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+    match /platform/{docId} {
+      allow read, write: if false;
+    }
+
+    // Temporary open access used by the current client. The previous window
+    // expired on 2027-01-01 and locked every client read, including Owners CRM.
     match /{document=**} {
-      allow read, write: if request.time < timestamp.date(2027, 1, 1);
+      allow read, write: if request.time < timestamp.date(2028, 1, 1);
     }
   }
 }

@@ -45,6 +45,28 @@ function parsePrNumber(raw) {
   return value;
 }
 
+function parseFirebaseJson(stdout, stderr) {
+  const candidates = [stdout, stderr, `${stdout || ''}\n${stderr || ''}`];
+  for (const raw of candidates) {
+    const text = String(raw || '').trim();
+    if (!text) continue;
+    try {
+      return JSON.parse(text);
+    } catch {
+      // firebase --json can mix log lines with the payload.
+    }
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start === -1 || end <= start) continue;
+    try {
+      return JSON.parse(text.slice(start, end + 1));
+    } catch {
+      // Keep looking in the next stream.
+    }
+  }
+  return null;
+}
+
 function extractPreview(result, channelId) {
   const sites = result && typeof result === 'object' ? result : {};
   const entries = Object.values(sites).filter((entry) => entry && typeof entry === 'object');
@@ -122,10 +144,8 @@ if (deployed.status !== 0) {
   fail(`firebase hosting:channel:deploy exited ${deployed.status}`);
 }
 
-let payload;
-try {
-  payload = JSON.parse(String(deployed.stdout || '').trim() || '{}');
-} catch {
+const payload = parseFirebaseJson(deployed.stdout, deployed.stderr);
+if (!payload) {
   if (deployed.stdout) process.stderr.write(deployed.stdout);
   fail('could not parse firebase --json output');
 }
@@ -136,7 +156,7 @@ if (payload.status && payload.status !== 'success') {
 
 const preview = extractPreview(payload.result, channelId);
 const authSyncWarning = /Unable to add channel domain to Firebase Auth/i.test(
-  String(deployed.stderr || ''),
+  `${deployed.stdout || ''}\n${deployed.stderr || ''}`,
 );
 
 console.log(`Preview URL: ${preview.url}`);

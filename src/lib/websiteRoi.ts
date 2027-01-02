@@ -88,12 +88,14 @@ export function calcRoi(guestsPerMonth: number) {
 }
 
 /** Self-serve Standard for ROI / checkout math (Enterprise is contact-only). */
-export function pickPlan(_properties?: number): Plan {
+export function pickPlan(properties?: number): Plan {
+  void properties;
   return PLANS.find((p) => p.id === 'standard') ?? PLANS[0]!;
 }
 
 /** Per-property annual rate — €35 VAT included for every billable Standard property. */
-export function planPricePerProperty(_properties?: number): number {
+export function planPricePerProperty(properties?: number): number {
+  void properties;
   return FLAT_PRICE_EUR;
 }
 

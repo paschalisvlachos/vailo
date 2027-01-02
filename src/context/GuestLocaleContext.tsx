@@ -97,7 +97,7 @@ export function GuestLocaleProvider({
   const applyInitialLocale = useCallback(() => {
     if (languagesLoading || availableCodes.length === 0) return;
 
-    let stored: string | null = null;
+    let stored: string | null;
     try {
       stored = localStorage.getItem(GUEST_LOCALE_STORAGE_KEY);
     } catch {

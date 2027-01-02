@@ -165,7 +165,6 @@ export default function PartnerWebImportPanel({
     try {
       for (let i = 0; i < batches.length; i += 1) {
         setProgressLabel(`Importing batch ${i + 1} of ${batches.length}…`);
-        // eslint-disable-next-line no-await-in-loop
         const result = await extractPartnersFromPages({
           urls: batches[i],
           areaName,

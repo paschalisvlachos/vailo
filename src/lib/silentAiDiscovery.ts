@@ -170,7 +170,7 @@ Return JSON:
   ]
 }`;
 
-  let parsed: Record<string, unknown> | null = null;
+  let parsed: Record<string, unknown> | null;
   try {
     const model = getGenerativeModel(ai, {
       model: SILENT_DISCOVERY_MODEL,

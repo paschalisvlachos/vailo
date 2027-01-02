@@ -466,18 +466,15 @@ export function validateExcursionProviderForm(
 export function excursionProviderPortalPayloadFromForm(
   form: ExcursionProviderFormData
 ): Record<string, unknown> {
-  const full = excursionProviderPayloadFromForm(form);
-  const {
-    platformCommissionPercent: _pct,
-    commissionType: _type,
-    fixedCommissionAmount: _fixed,
-    contractStartDate: _start,
-    contractEndDate: _end,
-    contractNotes: _notes,
-    payoutTerms: _payout,
-    internalNotes: _internal,
-    ...portalFields
-  } = full;
+  const portalFields: Record<string, unknown> = { ...excursionProviderPayloadFromForm(form) };
+  delete portalFields.platformCommissionPercent;
+  delete portalFields.commissionType;
+  delete portalFields.fixedCommissionAmount;
+  delete portalFields.contractStartDate;
+  delete portalFields.contractEndDate;
+  delete portalFields.contractNotes;
+  delete portalFields.payoutTerms;
+  delete portalFields.internalNotes;
   return portalFields;
 }
 

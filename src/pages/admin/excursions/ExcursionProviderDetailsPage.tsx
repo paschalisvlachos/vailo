@@ -125,7 +125,8 @@ export default function ExcursionProviderDetailsPage() {
       if (item?.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview);
       const nextPending = pending.filter((entry) => entry.localId !== pendingLocalId);
       if (nextPending.length === 0) {
-        const { [fleetLocalId]: _removed, ...rest } = prev;
+        const rest = { ...prev };
+        delete rest[fleetLocalId];
         return rest;
       }
       return { ...prev, [fleetLocalId]: nextPending };
@@ -138,7 +139,8 @@ export default function ExcursionProviderDetailsPage() {
       pending.forEach((item) => {
         if (item.preview.startsWith('blob:')) URL.revokeObjectURL(item.preview);
       });
-      const { [fleetLocalId]: _removed, ...rest } = prev;
+      const rest = { ...prev };
+      delete rest[fleetLocalId];
       return rest;
     });
   };

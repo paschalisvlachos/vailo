@@ -129,7 +129,9 @@ export default function AreaFeatures() {
 
   const openFeatureEdit = (feat: Record<string, unknown> & { id: string }) => {
     setEditingSourceDoc(feat);
-    const { latitude: _lat, longitude: _lng, ...featRest } = feat;
+    const featRest = { ...feat };
+    delete featRest.latitude;
+    delete featRest.longitude;
     setFormData({
       ...initialFormState,
       ...featRest,
@@ -261,7 +263,6 @@ export default function AreaFeatures() {
       let photoUrl = originalPhotoUrl;
       if (photoUrl && isPlacesApiMediaPhotoUrl(photoUrl)) {
         try {
-          // eslint-disable-next-line no-await-in-loop
           photoUrl = await ensurePersistablePhotoUrl(photoUrl, {
             country: decodedCountry,
             areaId,
@@ -286,7 +287,6 @@ export default function AreaFeatures() {
         experienceTypes: [] as string[],
         updatedAt: new Date().toISOString(),
       };
-      // eslint-disable-next-line no-await-in-loop
       await addDoc(collection(db, 'countries', decodedCountry, 'areas', areaId, 'areaFeatures'), featureData);
     }
     closeAndResetForm();
@@ -507,7 +507,7 @@ Return ONLY valid JSON with no markdown:
 
       toast.success(editingFeatureId ? 'Partner updated.' : 'Partner saved.');
       closeAndResetForm();
-    } catch (error) { 
+    } catch { 
       toast.error("Failed to save feature."); 
     } finally { 
       setIsSubmitting(false); 

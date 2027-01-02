@@ -1289,7 +1289,7 @@ export default function AiExpertView({
       ]);
       const processed = processConciergeRecommendations(structured, filteredPool);
 
-      let curatedItems = finalizeConciergeCuratedItems(
+      const curatedItems = finalizeConciergeCuratedItems(
         processed.curatedItems,
         searchAnchor.coords,
         searchAnchor.radiusKm
@@ -1780,7 +1780,7 @@ export default function AiExpertView({
 
       setDynamicDistances(options);
       setDistanceNearestByCategory(perCategoryNearestKm);
-    } catch (e) {
+    } catch {
       setDynamicDistances(['10km', '29km', '55km', '100km']);
       setDistanceNearestByCategory({});
     } finally {

@@ -249,7 +249,8 @@ export async function fetchNearestEssentialPlaces(input: {
       httpsCallableMessage(
         error,
         'Could not find nearby essentials. Check the property pin and try again.'
-      )
+      ),
+      { cause: error }
     );
   }
 }

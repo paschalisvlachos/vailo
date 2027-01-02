@@ -309,7 +309,8 @@ export default function ExcursionProviderFormPage() {
       return await getDownloadURL(storageRef);
     } catch (error) {
       throw new Error(
-        error instanceof Error ? error.message : 'Could not upload logo image.'
+        error instanceof Error ? error.message : 'Could not upload logo image.',
+        { cause: error }
       );
     } finally {
       setIsUploadingLogo(false);

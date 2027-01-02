@@ -476,7 +476,6 @@ export default function Features() {
       let photoUrl = originalPhotoUrl;
       if (photoUrl && isPlacesApiMediaPhotoUrl(photoUrl)) {
         try {
-          // eslint-disable-next-line no-await-in-loop
           photoUrl = await ensurePersistablePhotoUrl(photoUrl, {
             country: propertyAreaContext?.country,
             areaId: propertyAreaContext?.areaId,
@@ -502,7 +501,6 @@ export default function Features() {
         experienceTypes: [] as string[],
         updatedAt: new Date().toISOString(),
       };
-      // eslint-disable-next-line no-await-in-loop
       await addDoc(featuresCollectionPath(selectedTypeId), featureData);
     }
     closeAndResetForm();
@@ -703,7 +701,7 @@ Return ONLY valid JSON with no markdown:
 
       toast.success(editingFeatureId ? 'Partner updated.' : 'Partner saved.');
       closeAndResetForm();
-    } catch (error) { 
+    } catch { 
       toast.error("Failed to save feature."); 
     } finally { 
       setIsSubmitting(false); 
@@ -779,7 +777,9 @@ Return ONLY valid JSON with no markdown:
 
   const openFeatureEdit = (feat: Record<string, unknown> & { id: string }) => {
     setEditingSourceDoc(feat);
-    const { latitude: _lat, longitude: _lng, ...featRest } = feat;
+    const featRest = { ...feat };
+    delete featRest.latitude;
+    delete featRest.longitude;
     setFormData({
       ...initialFormState,
       ...featRest,

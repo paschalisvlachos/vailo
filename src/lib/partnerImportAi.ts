@@ -50,7 +50,7 @@ export async function discoverPartnerServicesFromPage(input: {
     });
     return result.data as PartnerImportDiscoverResult;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not scan that services page.'));
+    throw new Error(httpsCallableMessage(err, 'Could not scan that services page.'), { cause: err });
   }
 }
 
@@ -70,7 +70,7 @@ export async function extractPartnersFromPages(input: {
     });
     return result.data as PartnerImportExtractResult;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not import partners from those pages.'));
+    throw new Error(httpsCallableMessage(err, 'Could not import partners from those pages.'), { cause: err });
   }
 }
 

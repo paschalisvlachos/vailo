@@ -382,7 +382,11 @@ type ScoredGeocodedPlace = GeocodedPlace & { relevanceScore: number };
 function sortScoredCandidates(places: ScoredGeocodedPlace[]): GeocodedPlace[] {
   return [...places]
     .sort((a, b) => b.relevanceScore - a.relevanceScore)
-    .map(({ relevanceScore: _score, ...place }) => place);
+    .map((scored) => {
+      const place: GeocodedPlace & { relevanceScore?: number } = { ...scored };
+      delete place.relevanceScore;
+      return place;
+    });
 }
 
 async function searchNominatim(

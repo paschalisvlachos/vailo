@@ -305,7 +305,7 @@ export default function Reservations() {
 
       setIsFormOpen(false);
       setFormData(initialFormState);
-    } catch (error) {
+    } catch {
       toast.error("Failed to add reservation.");
     } finally {
       setIsSubmitting(false);

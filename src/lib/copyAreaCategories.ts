@@ -15,7 +15,8 @@ export type CopyAreaCategoriesResult = {
 };
 
 function stripCategoryForCopy(data: Record<string, unknown>): Record<string, unknown> {
-  const { updatedAt, ...rest } = data;
+  const rest = { ...data };
+  delete rest.updatedAt;
   return {
     ...rest,
     createdAt: new Date().toISOString(),

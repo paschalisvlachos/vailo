@@ -27,7 +27,8 @@ export async function provisionOwnerAuth(
     return result.data;
   } catch (error) {
     throw new Error(
-      httpsCallableMessage(error, 'Failed to set up Vailo Admin login for this user.')
+      httpsCallableMessage(error, 'Failed to set up Vailo Admin login for this user.'),
+      { cause: error }
     );
   }
 }

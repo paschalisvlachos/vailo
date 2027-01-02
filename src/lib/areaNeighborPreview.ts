@@ -360,7 +360,7 @@ export async function loadAreaNeighborPreview(
 
   const hasCoords = !!anchor;
   const hasNeighbors = neighborIds.length > 0;
-  let overlapEnabled = hasCoords && hasNeighbors;
+  const overlapEnabled = hasCoords && hasNeighbors;
   let overlapDisabledReason: string | null = null;
   if (!hasCoords) {
     overlapDisabledReason = 'Set property latitude/longitude to preview nearby-region content.';

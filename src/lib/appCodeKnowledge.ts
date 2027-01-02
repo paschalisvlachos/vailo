@@ -51,7 +51,7 @@ export async function fetchAppCodeKnowledgeExport(
     const result = await fn(auth?.ownerId ? { ownerId: auth.ownerId } : {});
     return result.data;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not export App Code Knowledge.'));
+    throw new Error(httpsCallableMessage(err, 'Could not export App Code Knowledge.'), { cause: err });
   }
 }
 
@@ -80,6 +80,6 @@ export async function askAppCodeKnowledge(
     });
     return result.data;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'App Code Knowledge could not answer.'));
+    throw new Error(httpsCallableMessage(err, 'App Code Knowledge could not answer.'), { cause: err });
   }
 }

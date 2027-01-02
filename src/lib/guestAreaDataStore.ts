@@ -396,7 +396,7 @@ export function GuestAreaPrefetcher({
     let homeFeatures: any[] = [];
     let homeTrails: LocalTrailRecord[] = [];
     let neighborAreaIds: string[] = [];
-    let neighborAreaNames: Record<string, string> = {};
+    const neighborAreaNames: Record<string, string> = {};
     let viatorDestinationId: string | null = null;
 
     const areaBase = [
@@ -409,7 +409,7 @@ export function GuestAreaPrefetcher({
     const refreshNeighborState = () => {
       const hasNeighbors = neighborAreaIds.length > 0;
       const hasCoords = !!propertyCoords;
-      let neighborOverlapEnabled = hasNeighbors && hasCoords;
+      const neighborOverlapEnabled = hasNeighbors && hasCoords;
       let neighborOverlapDisabledReason: string | null = null;
 
       if (hasNeighbors && !hasCoords) {

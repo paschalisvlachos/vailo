@@ -116,3 +116,15 @@ The application utilizes a highly relational, nested Document-Database architect
     ```bash
     npm run dev
     ```
+
+---
+
+## Pull request preview links
+
+Every pull request from a branch in this repository gets a temporary **staging preview URL** after the unit tests, app build, and Cloud Functions lint jobs pass. Open that link to review the branch in a browser before it is merged into `staging`.
+
+* The preview is a Firebase Hosting **preview channel** on the **staging** project (`vailo-staging`) only. It never deploys the live staging site (`https://vailo-staging.web.app`) or production.
+* The GitHub Actions job posts one comment on the PR with the preview URL and updates that same comment on later pushes. The URL is also written to the workflow job summary.
+* Preview channels expire **7 days** after the latest deploy. Fork pull requests are skipped.
+* The preview build uses the staging Firebase config, so the UI talks to the **staging** backend (Auth, Firestore, Storage, and the Cloud Functions already deployed to staging). Function or rules changes in the PR are not deployed with the preview.
+* More detail, including Auth authorized domains and Hosting rewrites: [docs/pr-preview-channels.md](docs/pr-preview-channels.md).

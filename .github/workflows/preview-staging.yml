@@ -1,0 +1,114 @@
+name: Preview Staging Hosting
+
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        description: Pull request number used as the preview channel id (pr-<number>)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: preview-staging-pr-${{ inputs.pr_number }}
+      cancel-in-progress: true
+
+    env:
+      VITE_APP_ENV: staging
+      VITE_FIREBASE_API_KEY: ${{ secrets.STAGING_FIREBASE_API_KEY }}
+      VITE_FIREBASE_AUTH_DOMAIN: vailo-staging.firebaseapp.com
+      VITE_FIREBASE_PROJECT_ID: vailo-staging
+      VITE_FIREBASE_STORAGE_BUCKET: vailo-staging.firebasestorage.app
+      VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.STAGING_FIREBASE_MESSAGING_SENDER_ID }}
+      VITE_FIREBASE_APP_ID: ${{ secrets.STAGING_FIREBASE_APP_ID }}
+      VITE_GUEST_PORTAL_ORIGIN: https://vailo-staging.web.app
+      VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.STAGING_GOOGLE_MAPS_API_KEY }}
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Confirm staging build secrets
+        env:
+          STAGING_FIREBASE_API_KEY: ${{ secrets.STAGING_FIREBASE_API_KEY }}
+          GCP_SA_KEY_STAGING: ${{ secrets.GCP_SA_KEY_STAGING }}
+        run: |
+          missing=0
+          if [ -z "$STAGING_FIREBASE_API_KEY" ]; then
+            echo "Missing secret STAGING_FIREBASE_API_KEY"
+            missing=1
+          fi
+          if [ -z "$GCP_SA_KEY_STAGING" ]; then
+            echo "Missing secret GCP_SA_KEY_STAGING"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo "Preview deploys reuse the same staging secrets as deploy-staging.yml."
+            exit 1
+          fi
+
+      - name: Build Vite App (Staging Config)
+        run: npm run build:staging
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools@14
+
+      - name: Write GCP Service Account Key
+        env:
+          GCP_SA_KEY_STAGING: ${{ secrets.GCP_SA_KEY_STAGING }}
+        run: printf '%s' "$GCP_SA_KEY_STAGING" > /tmp/gcp_staging.json
+
+      - name: Deploy Hosting preview channel (staging project only)
+        id: preview
+        run: node scripts/deployHostingPreview.mjs "${{ inputs.pr_number }}"
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: /tmp/gcp_staging.json
+          CI: "true"
+
+      - name: Comment preview URL on the pull request
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CHANNEL_ID: ${{ steps.preview.outputs.channel_id }}
+          EXPIRE_TIME: ${{ steps.preview.outputs.expire_time }}
+          AUTH_SYNC_WARNING: ${{ steps.preview.outputs.auth_sync_warning }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: node scripts/commentPreviewUrl.mjs
+
+      - name: Job summary
+        env:
+          PREVIEW_URL: ${{ steps.preview.outputs.url }}
+          CHANNEL_ID: ${{ steps.preview.outputs.channel_id }}
+          EXPIRE_TIME: ${{ steps.preview.outputs.expire_time }}
+        run: |
+          {
+            echo "## Staging preview"
+            echo
+            echo "Review URL: ${PREVIEW_URL}"
+            echo
+            echo "- Project: \`vailo-staging\`"
+            echo "- Channel: \`${CHANNEL_ID}\`"
+            echo "- Expires: ${EXPIRE_TIME:-7d from this deploy}"
+            echo "- Live staging and production were not deployed."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove Service Account Key
+        if: always()
+        run: rm -f /tmp/gcp_staging.json

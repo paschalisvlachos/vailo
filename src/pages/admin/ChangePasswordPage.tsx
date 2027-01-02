@@ -147,11 +147,12 @@ export default function ChangePasswordPage() {
         />
 
         <AdminAlert variant="info" icon={<AlertCircle size={18} />} className="mb-6">
-          Forgot your password? Contact Vailo at{' '}
-          <a href="mailto:contact@vailo.app" className="font-semibold text-vailo-teal underline">
-            contact@vailo.app
-          </a>{' '}
-          — we cannot reset it from this screen.
+          Forgot your password? Sign out and use <span className="font-semibold">Forgot password?</span> on
+          the sign-in page, or contact Vailo at{' '}
+          <a href="mailto:info@vailo.app" className="font-semibold text-vailo-teal underline">
+            info@vailo.app
+          </a>
+          .
         </AdminAlert>
 
         <AdminCard className="p-6 sm:p-8">

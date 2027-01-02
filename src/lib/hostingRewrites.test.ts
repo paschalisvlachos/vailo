@@ -60,6 +60,7 @@ describe('firebase.json hosting rewrites', () => {
       '/admin/settings',
       '/admin/add-property',
       '/admin/add-owner',
+      '/admin/reset-password',
       '/properties',
       '/properties/abc/types',
       '/owners',

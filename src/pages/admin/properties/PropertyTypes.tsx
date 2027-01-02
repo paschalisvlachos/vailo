@@ -56,6 +56,7 @@ import {
   X,
 } from 'lucide-react';
 import type { PropertyOutletContext } from './PropertyLayout';
+import type { OwnerCrmRow } from '../../../lib/agentOwners';
 import { LISTING_ALLOCATION_ROLES } from '../../../lib/adminAccess';
 import {
   isAllocatedOwnerIdAllowed,
@@ -129,8 +130,20 @@ export default function PropertyTypes() {
   const allowedTypeIds = isListingOnly ? propertyAccess.typeIds : null;
   const listingOnlyAutoOpened = useRef(false);
   
-  const [propertyTypes, setPropertyTypes] = useState<any[]>([]);
-  const [owners, setOwners] = useState<any[]>([]);
+  const [propertyTypes, setPropertyTypes] = useState<Array<{
+    id: string;
+    propertyTypeName?: string;
+    ownerId?: string;
+    billingStatus?: unknown;
+    urlSlug?: string;
+    typeSlug?: string;
+    photoUrl?: string;
+    internalRefCode?: string;
+    iCalUrl?: string;
+    createdAt?: string;
+    previousUrlSlugs?: string[];
+  } & Record<string, unknown>>>([]);
+  const [owners, setOwners] = useState<Array<OwnerCrmRow & { maxListings?: number }>>([]);
   /** Assigned agency agent/owner — loaded separately (allocation picker only has role=owner). */
   const [assignedManager, setAssignedManager] = useState<{
     id: string;
@@ -1024,7 +1037,7 @@ export default function PropertyTypes() {
         photoUrl: finalPhotoUrl,
         previousUrlSlugs: slugChanged
           ? mergePreviousSlugs(
-              existingType?.previousUrlSlugs,
+              existingType?.previousUrlSlugs as string[] | undefined,
               editingTypeId ? slugBeforeEdit : undefined,
               newSlug
             )
@@ -1079,8 +1092,8 @@ export default function PropertyTypes() {
           [
             ...propertyTypes.map((t) => ({
               id: t.id,
-              createdAt: t.createdAt,
-              billingStatus: t.billingStatus,
+              createdAt: t.createdAt as string | undefined,
+              billingStatus: t.billingStatus as string | null | undefined,
             })),
             { id: '__new__', createdAt, billingStatus: null },
           ],
@@ -1752,7 +1765,7 @@ export default function PropertyTypes() {
                           </button>
                         )}
                         <ListingBrochureActions
-                          listingName={type.propertyTypeName}
+                          listingName={type.propertyTypeName as string}
                           busyFormat={
                             brochureBusy && brochureBusy.listingId === type.id
                               ? brochureBusy.format
@@ -1780,7 +1793,7 @@ export default function PropertyTypes() {
                         {!isListingOnly && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteClick(type.id, type.propertyTypeName)}
+                            onClick={() => handleDeleteClick(type.id, type.propertyTypeName as string)}
                             className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
                             title="Delete listing"
                           >
@@ -1954,7 +1967,7 @@ export default function PropertyTypes() {
                         </button>
                       )}
                       <ListingBrochureActions
-                        listingName={type.propertyTypeName}
+                        listingName={type.propertyTypeName as string}
                         busyFormat={
                           brochureBusy && brochureBusy.listingId === type.id
                             ? brochureBusy.format
@@ -1983,7 +1996,7 @@ export default function PropertyTypes() {
                         {!isListingOnly && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteClick(type.id, type.propertyTypeName)}
+                            onClick={() => handleDeleteClick(type.id, type.propertyTypeName as string)}
                             className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors cursor-pointer"
                             title="Delete listing"
                           >
@@ -2056,7 +2069,7 @@ export default function PropertyTypes() {
             <option value="">No allocated owner</option>
             {(isPlatformAdmin ? owners.filter((o) => o.role === 'owner') : allocatableOwners).map(
               (owner) => {
-                const maxLabel = formatMaxListingsLabel(owner.maxListings);
+                const maxLabel = formatMaxListingsLabel((owner as OwnerCrmRow & { maxListings?: number }).maxListings);
                 return (
                   <option key={owner.id} value={owner.id}>
                     {owner.fullName}
@@ -2146,7 +2159,7 @@ export default function PropertyTypes() {
           </button>
           {editingType ? (
             <ListingBrochureActions
-              listingName={editingType.propertyTypeName}
+              listingName={editingType.propertyTypeName as string}
               busyFormat={
                 brochureBusy && brochureBusy.listingId === editingType.id
                   ? brochureBusy.format

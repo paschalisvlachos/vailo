@@ -26,15 +26,22 @@ import {
   categorySelectionIncludes,
   normalizeCategoryMatchKey,
 } from '../../../lib/categoryLocale';
-import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
+import { fetchGooglePlaceDetailsFromMapsUrl, type GooglePlaceDetailsResult } from '../../../lib/mapsMagicFill';
 
 export default function AreaFeatures() {
   const toast = useToast();
   const { country: decodedCountry, areaId, areaName: decodedArea } = useAreaRouteParams();
 
   // Databases
-  const [features, setFeatures] = useState<any[]>([]);
-  const [featuresCategories, setFeaturesCategories] = useState<any[]>([]);
+  const [features, setFeatures] = useState<Array<{
+    id: string;
+    name?: string;
+    description?: string;
+    photoUrl?: string;
+    categories?: string[];
+    website?: string;
+  } & Record<string, unknown>>>([]);
+  const [featuresCategories, setFeaturesCategories] = useState<Array<{ id: string } & Record<string, unknown>>>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   // Form State
@@ -155,8 +162,8 @@ export default function AreaFeatures() {
     if (!decodedCountry || !areaId) return;
     const catRef = collection(db, 'countries', decodedCountry, 'areas', areaId, 'featuresCategories');
     const unsubscribe = onSnapshot(catRef, (snapshot) => {
-      const fetchedCats = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-      fetchedCats.sort((a: any, b: any) =>
+      const fetchedCats = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }) as { id: string } & Record<string, unknown>);
+      fetchedCats.sort((a, b) =>
         featureCategoryPrimaryName(a).localeCompare(featureCategoryPrimaryName(b))
       );
       setFeaturesCategories(fetchedCats);
@@ -186,7 +193,7 @@ export default function AreaFeatures() {
         localeSettings.primaryLocale
       )
     )
-    .flatMap((cat) => cat.photos || []);
+    .flatMap((cat) => (cat.photos as string[] | undefined) || []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target;
@@ -303,7 +310,7 @@ export default function AreaFeatures() {
 
     try {
       // Always send the raw Maps URL (incl. maps.app.goo.gl) — server expands short links.
-      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+      const googleData: GooglePlaceDetailsResult = await fetchGooglePlaceDetailsFromMapsUrl({
         mapsUrl: url,
         area: decodedArea,
         usageCaller: PLACES_USAGE_CALLER.areaFeatures,
@@ -916,7 +923,7 @@ Return ONLY valid JSON with no markdown:
 
                 <div className="mt-auto flex justify-end gap-2 pt-4 border-t border-gray-100">
                   <button onClick={() => openFeatureEdit(feat)} className="p-2 text-vailo-teal hover:bg-vailo-teal/5 rounded-lg transition-colors"><Pencil size={18} /></button>
-                  <button onClick={() => handleDelete(feat.id, feat.name)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={18} /></button>
+                  <button onClick={() => handleDelete(feat.id, feat.name as string)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={18} /></button>
                 </div>
               </div>
             </div>

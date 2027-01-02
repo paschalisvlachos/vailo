@@ -146,14 +146,45 @@ function drivingKm(
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.35;
 }
 
-function extractCoords(obj: any): { lat: number; lng: number } | null {
+type CoordSource = {
+  latitude?: unknown;
+  lat?: unknown;
+  longitude?: unknown;
+  lng?: unknown;
+  coords?: {
+    latitude?: unknown;
+    lat?: unknown;
+    longitude?: unknown;
+    lng?: unknown;
+  };
+};
+
+type CuratedDbItem = Record<string, unknown>;
+
+type PicksPlanCategory = {
+  categoryName?: string;
+  isTrails?: boolean;
+  items?: FlexiblePickItem[];
+  unverifiedMentions?: Array<{
+    title?: string;
+    description?: string;
+    failureReason?: string;
+  }>;
+};
+
+type PicksPlanShape = {
+  type?: unknown;
+  categories?: PicksPlanCategory[];
+};
+
+function extractCoords(obj: unknown): { lat: number; lng: number } | null {
   if (!obj) return null;
   const lat =
-    obj.latitude ?? obj.lat ?? obj.coords?.latitude ?? obj.coords?.lat;
+    (obj as CoordSource).latitude ?? (obj as CoordSource).lat ?? (obj as CoordSource).coords?.latitude ?? (obj as CoordSource).coords?.lat;
   const lng =
-    obj.longitude ?? obj.lng ?? obj.coords?.longitude ?? obj.coords?.lng;
-  const parsedLat = parseFloat(lat);
-  const parsedLng = parseFloat(lng);
+    (obj as CoordSource).longitude ?? (obj as CoordSource).lng ?? (obj as CoordSource).coords?.longitude ?? (obj as CoordSource).coords?.lng;
+  const parsedLat = parseFloat(lat as string);
+  const parsedLng = parseFloat(lng as string);
   if (!isNaN(parsedLat) && !isNaN(parsedLng)) {
     return { lat: parsedLat, lng: parsedLng };
   }
@@ -204,7 +235,7 @@ function rowToPick(row: DbPickRow): FlexiblePickItem {
 }
 
 function mapDbItem(
-  item: any,
+  item: CuratedDbItem,
   category: string,
   startCoords: { lat: number; lng: number },
   maxKm: number,
@@ -224,22 +255,22 @@ function mapDbItem(
   if (beyondRadius && distanceKm > maxExtended) return null;
 
   const key = pickKeyForItem({
-    name: item.businessName || item.name,
-    googlePlaceId: item.googlePlaceId,
-    googleMapsUrl: item.googleMapsUrl,
+    name: (item.businessName || item.name) as string | undefined,
+    googlePlaceId: item.googlePlaceId as string | undefined,
+    googleMapsUrl: item.googleMapsUrl as string | undefined,
     latitude: coords.lat,
     longitude: coords.lng,
   });
 
   return {
-    name: item.businessName || item.name || '',
+    name: (item.businessName || item.name || '') as string,
     category,
     distanceKm,
     beyondRadius,
-    description: item.description || '',
-    photoUrl: item.photoUrl || '',
-    googleMapsUrl: item.googleMapsUrl || '',
-    googlePlaceId: item.googlePlaceId || '',
+    description: (item.description || '') as string,
+    photoUrl: (item.photoUrl || '') as string,
+    googleMapsUrl: (item.googleMapsUrl || '') as string,
+    googlePlaceId: (item.googlePlaceId || '') as string,
     latitude: coords.lat,
     longitude: coords.lng,
     isLegitPick: !!item.isLegitPick,
@@ -289,8 +320,8 @@ export function buildFlexiblePicksDbContext(
   maxKm: number,
   startCoords: { lat: number; lng: number } | null,
   _propCoords: { lat: number; lng: number } | null,
-  gems: any[],
-  features: any[],
+  gems: CuratedDbItem[],
+  features: CuratedDbItem[],
   discoveredPlaces: GuestDiscoveredPlaceRow[] = [],
   recentlyShown: Set<string> = new Set(),
   catalogDocs: Record<string, unknown>[] = [],
@@ -332,7 +363,7 @@ export function buildFlexiblePicksDbContext(
       if (
         catalogDocs.length > 0
           ? !featureBelongsToCategory(f, cat, catalogDocs, primaryLocale)
-          : !f.categories?.includes(cat)
+          : !(f.categories as string[] | undefined)?.includes(cat)
       ) {
         continue;
       }
@@ -650,27 +681,27 @@ function sortPickItemsForSelection(items: FlexiblePickItem[]): FlexiblePickItem[
  *     even if the AI claimed it was nearby).
  */
 export function explainAiPickShowability(
-  item: any,
+  item: unknown,
   anchor: { lat: number; lng: number } | null | undefined,
   hardCapKm: number
 ): { showable: boolean; reason: string } {
   if (!item || typeof item !== 'object') {
     return { showable: false, reason: 'invalid item' };
   }
-  if (item.source === 'database' || item.source === 'property' || item.isProperty === true) {
+  if ((item as FlexiblePickItem).source === 'database' || (item as FlexiblePickItem).source === 'property' || (item as FlexiblePickItem).isProperty === true) {
     const scope =
-      item.source === 'database'
-        ? item.curatedScope === 'neighbor'
-          ? `database (nearby region${item.sourceAreaLabel ? `: ${item.sourceAreaLabel}` : ''})`
-          : item.curatedScope === 'area'
+      (item as FlexiblePickItem).source === 'database'
+        ? (item as FlexiblePickItem).curatedScope === 'neighbor'
+          ? `database (nearby region${(item as FlexiblePickItem).sourceAreaLabel ? `: ${(item as FlexiblePickItem).sourceAreaLabel}` : ''})`
+          : (item as FlexiblePickItem).curatedScope === 'area'
             ? 'database (area local gem)'
             : 'database (property local gem)'
-        : item.source || 'property';
+        : (item as FlexiblePickItem).source || 'property';
     return { showable: true, reason: `curated — always showable (${scope})` };
   }
 
-  const placeId = bareGooglePlaceId(item.googlePlaceId);
-  const mapsUrl = typeof item.googleMapsUrl === 'string' ? item.googleMapsUrl : '';
+  const placeId = bareGooglePlaceId((item as FlexiblePickItem).googlePlaceId);
+  const mapsUrl = typeof (item as FlexiblePickItem).googleMapsUrl === 'string' ? ((item as FlexiblePickItem).googleMapsUrl as string) : '';
   if (!placeId && !extractsPlaceIdFromUrl(mapsUrl)) {
     return { showable: false, reason: 'no Google place ID on item or map URL' };
   }
@@ -681,7 +712,7 @@ export function explainAiPickShowability(
     };
   }
 
-  const hasPhoto = typeof item.photoUrl === 'string' && item.photoUrl.trim().length > 0;
+  const hasPhoto = typeof (item as FlexiblePickItem).photoUrl === 'string' && ((item as FlexiblePickItem).photoUrl as string).trim().length > 0;
   if (!hasPhoto) {
     return { showable: false, reason: 'no photo (Google match not trusted yet)' };
   }
@@ -705,7 +736,7 @@ export function explainAiPickShowability(
 }
 
 export function isAiPickShowable(
-  item: any,
+  item: unknown,
   anchor: { lat: number; lng: number } | null | undefined,
   hardCapKm: number
 ): boolean {
@@ -720,17 +751,17 @@ function extractsPlaceIdFromUrl(url: string): boolean {
  * Apply verification across a picks plan: curated cards + verified AI cards +
  * text-only unverified mentions (failed Google checks).
  */
-export function applyPickVerificationToPlan(
-  planData: any,
+export function applyPickVerificationToPlan<T>(
+  planData: T,
   maxKm: number,
   anchor: { lat: number; lng: number } | null | undefined,
   knowledgeByPrimary: Record<string, string> = {}
-): any {
-  if (!planData || planData.type !== 'picks' || !Array.isArray(planData.categories)) {
+): T {
+  if (!planData || (planData as PicksPlanShape).type !== 'picks' || !Array.isArray((planData as PicksPlanShape).categories)) {
     return planData;
   }
 
-  const categories = planData.categories.map((cat: any) => {
+  const categories = (planData as PicksPlanShape).categories!.map((cat) => {
     if (cat?.isTrails) return cat;
 
     const categoryName = String(cat?.categoryName || '');
@@ -813,13 +844,13 @@ export function applyPickVerificationToPlan(
     };
   });
 
-  return { ...planData, categories };
+  return { ...(planData as object), categories } as T;
 }
 
 export function collectUnverifiedMentionsFromPlan(
-  planData: any
+  planData: unknown
 ): Array<{ title: string; description?: string; category?: string; failureReason?: string }> {
-  if (!planData || planData.type !== 'picks' || !Array.isArray(planData.categories)) {
+  if (!planData || (planData as PicksPlanShape).type !== 'picks' || !Array.isArray((planData as PicksPlanShape).categories)) {
     return [];
   }
   const out: Array<{
@@ -828,7 +859,7 @@ export function collectUnverifiedMentionsFromPlan(
     category?: string;
     failureReason?: string;
   }> = [];
-  for (const cat of planData.categories) {
+  for (const cat of (planData as PicksPlanShape).categories!) {
     if (cat?.isTrails || !Array.isArray(cat?.unverifiedMentions)) continue;
     const categoryName = String(cat.categoryName || '');
     for (const m of cat.unverifiedMentions) {
@@ -847,40 +878,40 @@ export function collectUnverifiedMentionsFromPlan(
 /**
  * @deprecated Use {@link applyPickVerificationToPlan} — keeps cards only, drops unverified silently.
  */
-export function filterShowableAiPicksFromPlan(
-  planData: any,
+export function filterShowableAiPicksFromPlan<T>(
+  planData: T,
   maxKm: number,
   anchor: { lat: number; lng: number } | null | undefined,
   knowledgeByPrimary: Record<string, string> = {}
-): any {
+): T {
   const verified = applyPickVerificationToPlan(
     planData,
     maxKm,
     anchor,
     knowledgeByPrimary
   );
-  if (!verified?.categories) return verified;
+  if (!(verified as PicksPlanShape)?.categories) return verified;
   return {
-    ...verified,
-    categories: verified.categories.map((cat: any) => {
+    ...(verified as object),
+    categories: (verified as PicksPlanShape).categories!.map((cat) => {
       const rest = { ...cat };
       delete rest.unverifiedMentions;
       return rest;
     }),
-  };
+  } as T;
 }
 
-export function trimFlexiblePicksToDisplayCap(
-  planData: any,
+export function trimFlexiblePicksToDisplayCap<T>(
+  planData: T,
   maxKm: number,
   capOverride?: number
-): any {
-  if (!planData || planData.type !== 'picks' || !Array.isArray(planData.categories)) {
+): T {
+  if (!planData || (planData as PicksPlanShape).type !== 'picks' || !Array.isArray((planData as PicksPlanShape).categories)) {
     return planData;
   }
   const displayMax =
     capOverride && capOverride > 0 ? capOverride : maxPicksForRadius(maxKm);
-  const categories = planData.categories.map((cat: any) => {
+  const categories = (planData as PicksPlanShape).categories!.map((cat) => {
     // Items arrive in SELECTION (best-first) order — take the best N, then show
     // them nearest-first.
     const before = (cat.items || []).length;
@@ -891,31 +922,31 @@ export function trimFlexiblePicksToDisplayCap(
         before,
         after: selected.length,
         displayMax,
-        droppedTitles: (cat.items || []).slice(displayMax).map((i: any) => i.title),
+        droppedTitles: (cat.items || []).slice(displayMax).map((i) => i.title),
       });
     }
     return { ...cat, items: cat?.isTrails ? selected : sortPickItems(selected) };
   });
-  return { ...planData, categories };
+  return { ...(planData as object), categories } as T;
 }
 
-export function normalizeFlexiblePicksPlan(
-  planData: any,
+export function normalizeFlexiblePicksPlan<T>(
+  planData: T,
   maxKm: number,
   dbContext: Record<string, { withinRadius: DbPickRow[]; beyondRadius: DbPickRow[] }>,
   startCoords?: { lat: number; lng: number } | null,
   recentlyShown: Set<string> = new Set(),
   knowledgeByPrimary: Record<string, string> = {},
   itemCap = maxPicksForRadius(maxKm)
-): any {
-  if (!planData || planData.type !== 'picks' || !Array.isArray(planData.categories)) {
+): T {
+  if (!planData || (planData as PicksPlanShape).type !== 'picks' || !Array.isArray((planData as PicksPlanShape).categories)) {
     return planData;
   }
 
-  const categories = planData.categories.map((cat: any) => {
+  const categories = (planData as PicksPlanShape).categories!.map((cat) => {
     const categoryName = String(cat.categoryName || '');
-    const catHardCap = categoryHardCapKm(maxKm, cat.categoryName, knowledgeByPrimary);
-    const pool = dbContext[cat.categoryName];
+    const catHardCap = categoryHardCapKm(maxKm, cat.categoryName as string, knowledgeByPrimary);
+    const pool = dbContext[cat.categoryName as string];
     const incomingCount = (cat.items || []).length;
 
     logPickEvent('NORMALIZE — category start', {
@@ -952,12 +983,12 @@ export function normalizeFlexiblePicksPlan(
     });
 
     // [AREAS ONLY]: block commercial AI picks — geographic spots only.
-    const knowledgeMode = getCategoryKnowledgeMode(knowledgeByPrimary[cat.categoryName] || '');
+    const knowledgeMode = getCategoryKnowledgeMode(knowledgeByPrimary[cat.categoryName as string] || '');
     if (knowledgeMode === 'areas') {
       aiItems = aiItems.filter((item) => {
         const drop = shouldDropAreasCommercialAiPick(
           item as Record<string, unknown>,
-          cat.categoryName,
+          cat.categoryName as string,
           knowledgeByPrimary
         );
         if (drop) {
@@ -994,7 +1025,7 @@ export function normalizeFlexiblePicksPlan(
     return { ...cat, items };
   });
 
-  return { ...planData, categories };
+  return { ...(planData as object), categories } as T;
 }
 
 export function buildFlexiblePicksPromptSection(

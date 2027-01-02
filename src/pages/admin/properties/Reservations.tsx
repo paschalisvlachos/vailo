@@ -93,7 +93,12 @@ export default function Reservations() {
   const preArrivalCheckInEnabled = isPreArrivalCheckInEnabled(property);
   const calendarSyncEnabled = isCalendarSyncEnabled(property);
 
-  const [propertyTypes, setPropertyTypes] = useState<any[]>([]);
+  const [propertyTypes, setPropertyTypes] = useState<Array<{
+    id: string;
+    propertyTypeName?: string;
+    syncedBookings?: SyncedBooking[];
+    iCalUrl?: string;
+  } & Record<string, unknown>>>([]);
   const propertyTypeIds = useMemo(() => propertyTypes.map((type) => type.id as string), [propertyTypes]);
   const { listingId: filterTypeId, setListingId: setFilterTypeId } = usePropertyListingQuery({
     allowAll: true,
@@ -149,10 +154,10 @@ export default function Reservations() {
 
   // 2. Aggregate Bookings for the List View
   const allBookings = propertyTypes.flatMap(pt => 
-    (pt.syncedBookings || []).map((b: any) => ({
+    (pt.syncedBookings || []).map((b) => ({
       ...b,
       typeId: pt.id,
-      typeName: pt.propertyTypeName
+      typeName: pt.propertyTypeName as string
     }))
   ).sort((a, b) => String(b.start || '').localeCompare(String(a.start || '')));
 
@@ -253,10 +258,10 @@ export default function Reservations() {
     setIsSubmitting(true);
     try {
       const targetType = propertyTypes.find(t => t.id === formData.typeId);
-      const existingBookings = targetType.syncedBookings || [];
+      const existingBookings = targetType!.syncedBookings || [];
 
       // --- DOUBLE BOOKING PREVENTION ENGINE ---
-      const hasConflict = existingBookings.some((booking: any) => {
+      const hasConflict = existingBookings.some((booking) => {
         if (!booking.start || !booking.end) return false;
         
         const bStart = new Date(booking.start);
@@ -442,7 +447,7 @@ export default function Reservations() {
     if (!targetType) return;
 
     const updatedBookings = patchSyncedBookingListRevokeAccess(
-      targetType.syncedBookings,
+      targetType.syncedBookings!,
       booking
     );
 
@@ -699,7 +704,7 @@ export default function Reservations() {
     toast.success(`Split into ${splitParts.length} reservations.`);
   };
 
-  const handleDelete = async (booking: any) => {
+  const handleDelete = async (booking: ReservationRow) => {
     if (
       !window.confirm(
         'Delete this reservation? It will be removed from the calendar and any guest portal access for this stay will be blocked immediately.'
@@ -708,7 +713,7 @@ export default function Reservations() {
       return;
     
     const targetType = propertyTypes.find(t => t.id === booking.typeId);
-    const updatedBookings = targetType.syncedBookings.filter((b: any) => b.id !== booking.id);
+    const updatedBookings = targetType!.syncedBookings!.filter((b) => b.id !== booking.id);
     
     await setDoc(doc(db, 'properties', propertyId, 'propertyTypes', booking.typeId), {
       syncedBookings: updatedBookings

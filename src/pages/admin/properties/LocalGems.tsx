@@ -8,7 +8,8 @@ import { ArrowLeft, Plus, MapPin, Wand2, Star, Image as ImageIcon, Pencil, Trash
 import { httpsCallable } from 'firebase/functions';
 import { httpsCallableMessage } from '../../../lib/callableError';
 import { PLACES_USAGE_CALLER } from '../../../lib/placesApiUsageCallers';
-import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
+import { fetchGooglePlaceDetailsFromMapsUrl, type GooglePlaceDetailsResult } from '../../../lib/mapsMagicFill';
+import type { PropertyOutletContext } from './PropertyLayout';
 import AdminPageHeader, {
   AdminButton,
   AdminCard,
@@ -105,19 +106,40 @@ const fetchGlobalDrivingRoute = async (startLat: string, startLon: string, endLa
 };
 
 export default function LocalGems() {
-  const { property, propertyId } = useOutletContext<{ property: any, propertyId: string }>();
+  const { property, propertyId } = useOutletContext<
+    Omit<PropertyOutletContext, 'property'> & {
+      property: PropertyOutletContext['property'] & Record<string, unknown>;
+    }
+  >();
   const toast = useToast();
   
   // Context States
   const [propertyAreaContext, setPropertyAreaContext] = useState<{country: string, areaId: string, areaName: string} | null>(null);
-  const [propertyTypes, setPropertyTypes] = useState<any[]>([]);
+  const [propertyTypes, setPropertyTypes] = useState<Array<{
+    id: string;
+    propertyTypeName?: string;
+    urlSlug?: string;
+    country?: string;
+    city?: string;
+    area?: string;
+    latitude?: unknown;
+    longitude?: unknown;
+  } & Record<string, unknown>>>([]);
   const propertyTypeIds = useMemo(() => propertyTypes.map((type) => type.id as string), [propertyTypes]);
   const { listingId: selectedTypeId, setListingId: setSelectedTypeId } = usePropertyListingQuery({
     validTypeIds: propertyTypeIds,
   });
   
   // Database States
-  const [gems, setGems] = useState<any[]>([]);
+  const [gems, setGems] = useState<Array<{
+    id: string;
+    name?: string;
+    photoUrl?: string;
+    googlePlaceId?: string;
+    rating?: string | number;
+    distanceKm?: string | number;
+    distanceTime?: string;
+  } & Record<string, unknown>>>([]);
   const [localGemsCategoryDocs, setLocalGemsCategoryDocs] = useState<
     { id: string; data: Record<string, unknown> }[]
   >([]);
@@ -421,7 +443,7 @@ export default function LocalGems() {
 
     try {
       // Pass the raw URL (incl. maps.app.goo.gl) — Cloud Function expands short links.
-      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+      const googleData: GooglePlaceDetailsResult = await fetchGooglePlaceDetailsFromMapsUrl({
         mapsUrl: url,
         area: propertyAreaContext.areaName,
         usageCaller: PLACES_USAGE_CALLER.propertyLocalGems,
@@ -654,7 +676,7 @@ export default function LocalGems() {
     }
   };
 
-  const handleEditClick = (gemData: any) => {
+  const handleEditClick = (gemData: { id: string } & Record<string, unknown>) => {
     const normalized = gemCategoryPrimaries(
       gemData,
       categoryCatalogDocs,
@@ -978,7 +1000,7 @@ export default function LocalGems() {
                           <AdminButton
                             type="button"
                             variant="danger"
-                            onClick={() => void handleDeleteClick(gem.id, gem.name)}
+                            onClick={() => void handleDeleteClick(gem.id, gem.name as string)}
                             aria-label={`Delete ${gem.name}`}
                           >
                             <Trash2 size={16} />

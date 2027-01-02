@@ -47,6 +47,7 @@ import MapLinkButtons from '../../components/guest/MapLinkButtons';
 import {
   buildHikingTrailCategories,
   isHikingTrailsCategory,
+  type TrailPickItem,
 } from '../../lib/localTrailsGuest';
 import ExpandableDescription from '../../components/guest/ExpandableDescription';
 import PlanImage from '../../components/guest/PlanImage';
@@ -147,12 +148,64 @@ function wizardCategoryPillClass(
   return `${base} bg-white/8 text-white/80 border-white/15 hover:border-vailo-gold/40`;
 }
 
+type GuestListingDoc = {
+  id?: string;
+  propertyName?: string;
+  propertyTypeName?: string;
+  name?: string;
+  country?: string;
+  city?: string;
+  area?: string;
+  address?: string;
+  postalCode?: string;
+  pc?: string;
+  zip?: string;
+  photoUrl?: string;
+  latitude?: unknown;
+  longitude?: unknown;
+};
+
+type AiExpertPlanItem = {
+  title?: string;
+  description?: string;
+  time?: string;
+  photoUrl?: string;
+  source?: string;
+  isProperty?: boolean;
+  latitude?: number;
+  lat?: number;
+  longitude?: number;
+  lng?: number;
+  googlePlaceId?: string;
+  googleMapsUrl?: string;
+  previouslyShown?: boolean;
+  itemType?: string;
+  estimatedDistance?: string;
+  beyondRadius?: boolean;
+  transportToNext?: string;
+  [key: string]: unknown;
+};
+
+type AiExpertPlanCategory = {
+  categoryName?: string;
+  isTrails?: boolean;
+  items?: AiExpertPlanItem[];
+  unverifiedMentions?: Array<{ title: string; description?: string }>;
+};
+
+type AiExpertPlanData = {
+  type?: string;
+  categories?: AiExpertPlanCategory[];
+  plan?: AiExpertPlanItem[];
+  trailCategories?: AiExpertPlanCategory[];
+} & Record<string, unknown>;
+
 interface AiExpertViewProps {
   onClose: () => void;
-  property: any;
-  propertyType?: any;
-  features: any[];
-  gems: any[];
+  property: GuestListingDoc | null;
+  propertyType?: GuestListingDoc | null;
+  features: Array<Record<string, unknown>>;
+  gems: Array<Record<string, unknown>>;
   /** Same locale state as GuestPortal (shared via GuestLocaleProvider). */
   locale: GuestLocale;
   setLocale: (next: GuestLocale) => void;
@@ -166,7 +219,7 @@ interface Message {
   role: 'ai' | 'user';
   type: 'text' | 'plan' | 'selection';
   text?: string;
-  data?: any;
+  data?: AiExpertPlanData;
 }
 
 type Step = 'LOCATION' | 'CATEGORIES' | 'DISTANCE' | 'TIME' | 'DONE';
@@ -265,9 +318,9 @@ function repairTruncatedJson(fragment: string): Record<string, unknown> | null {
 }
 
 /** Pull every DB-sourced item from a finalized plan (picks or timeline) for fairness tracking. */
-function collectDbItemsFromPlan(plan: any): any[] {
+function collectDbItemsFromPlan(plan: AiExpertPlanData | null | undefined): AiExpertPlanItem[] {
   if (!plan) return [];
-  const out: any[] = [];
+  const out: AiExpertPlanItem[] = [];
   if (plan.type === 'picks' && Array.isArray(plan.categories)) {
     for (const cat of plan.categories) {
       for (const item of cat.items || []) {
@@ -288,15 +341,15 @@ function collectDbItemsFromPlan(plan: any): any[] {
  * the appended town is frequently wrong (e.g. "Taverna Glaros, Kalyves" when the
  * place is actually in Georgioupolis). Database picks keep their curated names.
  */
-function cleanAiPickDisplayTitles(plan: any) {
+function cleanAiPickDisplayTitles(plan: AiExpertPlanData) {
   if (!plan || typeof plan !== 'object') return plan;
-  const cleanItem = (it: any) =>
+  const cleanItem = (it: AiExpertPlanItem) =>
     it && it.source !== 'database' && typeof it.title === 'string'
       ? { ...it, title: stripTrailingLocality(it.title) }
       : it;
   const next = { ...plan };
   if (Array.isArray(next.categories)) {
-    next.categories = next.categories.map((cat: any) => ({
+    next.categories = next.categories.map((cat) => ({
       ...cat,
       items: Array.isArray(cat?.items) ? cat.items.map(cleanItem) : cat?.items,
     }));
@@ -308,8 +361,8 @@ function cleanAiPickDisplayTitles(plan: any) {
 }
 
 function mergeTrailCategoriesIntoPlan(
-  plan: any,
-  trailBlocks: Array<{ categoryName: string; isTrails: true; items: unknown[] }>
+  plan: AiExpertPlanData,
+  trailBlocks: Array<{ categoryName: string; isTrails: true; items: AiExpertPlanItem[] }>
 ) {
   if (!trailBlocks.length) return plan;
 
@@ -345,30 +398,30 @@ function haversineKm(a: { lat: number; lng: number }, b: { lat: number; lng: num
  * limit, and marks DB stops with previouslyShown when their key was seen recently.
  */
 function filterTimelinePlanByDistance(
-  plan: any,
+  plan: AiExpertPlanData,
   maxKm: number,
   startCoords: { lat: number; lng: number } | null,
   recentlyShown: Set<string>
-): any {
+): AiExpertPlanData {
   if (!plan || plan.type !== 'timeline' || !Array.isArray(plan.plan) || !startCoords) {
     return plan;
   }
   const hardCap = effectiveMaxDistanceKm(maxKm);
-  const filtered = plan.plan.filter((item: any) => {
+  const filtered = plan.plan.filter((item) => {
     if (item?.isProperty || item?.source === 'property') return true;
     const lat = item?.latitude ?? item?.lat;
     const lng = item?.longitude ?? item?.lng;
     if (typeof lat !== 'number' || typeof lng !== 'number') return true;
     const km = haversineKm(startCoords, { lat, lng });
     return km <= hardCap;
-  }).map((item: any) => {
+  }).map((item) => {
     if (item.source !== 'database') return item;
     const key = pickKeyForItem({
       name: item.title,
       googlePlaceId: item.googlePlaceId,
       googleMapsUrl: item.googleMapsUrl,
-      latitude: item.latitude,
-      longitude: item.longitude,
+      latitude: item.latitude as number | undefined,
+      longitude: item.longitude as number | undefined,
     });
     return { ...item, previouslyShown: !!(key && recentlyShown.has(key)) };
   });
@@ -376,25 +429,35 @@ function filterTimelinePlanByDistance(
 }
 
 // --- BULLETPROOF COORDINATE EXTRACTOR ---
-const extractCoords = (obj: any) => {
+type CoordExtractSource = {
+  latitude?: unknown;
+  lat?: unknown;
+  longitude?: unknown;
+  lng?: unknown;
+  coords?: { latitude?: unknown; lat?: unknown; longitude?: unknown; lng?: unknown };
+  location?: { latitude?: unknown; lat?: unknown; longitude?: unknown; lng?: unknown };
+  coordinates?: string | { latitude?: unknown; longitude?: unknown };
+};
+
+const extractCoords = (obj: unknown) => {
   if (!obj) return null;
-  
-  let lat = obj.latitude ?? obj.lat ?? obj.coords?.latitude ?? obj.coords?.lat ?? obj.location?.latitude ?? obj.location?.lat;
-  let lng = obj.longitude ?? obj.lng ?? obj.coords?.longitude ?? obj.coords?.lng ?? obj.location?.longitude ?? obj.location?.lng;
-  
-  if (typeof obj.coordinates === 'string' && obj.coordinates.includes(',')) {
-    const parts = obj.coordinates.split(',');
+
+  let lat = (obj as CoordExtractSource).latitude ?? (obj as CoordExtractSource).lat ?? (obj as CoordExtractSource).coords?.latitude ?? (obj as CoordExtractSource).coords?.lat ?? (obj as CoordExtractSource).location?.latitude ?? (obj as CoordExtractSource).location?.lat;
+  let lng = (obj as CoordExtractSource).longitude ?? (obj as CoordExtractSource).lng ?? (obj as CoordExtractSource).coords?.longitude ?? (obj as CoordExtractSource).coords?.lng ?? (obj as CoordExtractSource).location?.longitude ?? (obj as CoordExtractSource).location?.lng;
+
+  if (typeof (obj as CoordExtractSource).coordinates === 'string' && ((obj as CoordExtractSource).coordinates as string).includes(',')) {
+    const parts = ((obj as CoordExtractSource).coordinates as string).split(',');
     lat = parts[0].trim();
     lng = parts[1].trim();
   }
 
-  if (obj.coordinates && typeof obj.coordinates.latitude === 'number') {
-    lat = obj.coordinates.latitude;
-    lng = obj.coordinates.longitude;
+  if ((obj as CoordExtractSource).coordinates && typeof ((obj as CoordExtractSource).coordinates as { latitude?: unknown }).latitude === 'number') {
+    lat = ((obj as CoordExtractSource).coordinates as { latitude?: unknown; longitude?: unknown }).latitude;
+    lng = ((obj as CoordExtractSource).coordinates as { latitude?: unknown; longitude?: unknown }).longitude;
   }
 
-  const parsedLat = parseFloat(lat);
-  const parsedLng = parseFloat(lng);
+  const parsedLat = parseFloat(lat as string);
+  const parsedLng = parseFloat(lng as string);
   
   if (!isNaN(parsedLat) && !isNaN(parsedLng)) {
     return { lat: parsedLat, lng: parsedLng };
@@ -991,18 +1054,18 @@ export default function AiExpertView({
     };
   };
 
-  const applyTimelinePropertyBookends = (plan: any, isNearProperty: boolean) => {
+  const applyTimelinePropertyBookends = (plan: AiExpertPlanData, isNearProperty: boolean) => {
     if (!isNearProperty || !plan || plan.type !== 'timeline') return plan;
-    return ensureTimelinePropertyBookends(plan, getPropertyBookendContext());
+    return ensureTimelinePropertyBookends(plan, getPropertyBookendContext()) as AiExpertPlanData;
   };
 
-  const scheduleTimelineIfNeeded = (plan: any, hasTimedWindow: boolean) => {
+  const scheduleTimelineIfNeeded = (plan: AiExpertPlanData, hasTimedWindow: boolean) => {
     if (!hasTimedWindow || !plan || plan.type !== 'timeline') return plan;
     const { endMin } = computeEndFromDuration(startTime, tripDurationHours ?? 6);
     return scheduleTimelinePlan(plan, {
       startTime24: startTime,
       endMin,
-    });
+    }) as AiExpertPlanData;
   };
 
   const getPlanPhotoContext = (): PlanPhotoContext => {
@@ -1020,16 +1083,16 @@ export default function AiExpertView({
       areaName: areaName || country || 'Greece',
       country,
       areaId,
-      gems: llal.mergedGems as any,
-      features: llal.mergedFeatures as any,
+      gems: llal.mergedGems as PlanPhotoContext['gems'],
+      features: llal.mergedFeatures as PlanPhotoContext['features'],
       discoveredPlaces: llal.discoveredPlaces.map((p) => ({
-        name: p.name,
-        photoUrl: p.photoUrl,
-        googleMapsUrl: p.googleMapsUrl,
-        googlePlaceId: p.googlePlaceId,
-        latitude: p.latitude,
-        longitude: p.longitude,
-        alternateTitles: p.alternateTitles,
+        name: p.name as string | undefined,
+        photoUrl: p.photoUrl as string | undefined,
+        googleMapsUrl: p.googleMapsUrl as string | undefined,
+        googlePlaceId: p.googlePlaceId as string | undefined,
+        latitude: p.latitude as number | undefined,
+        longitude: p.longitude as number | undefined,
+        alternateTitles: p.alternateTitles as string[] | undefined,
       })),
     };
   };
@@ -1060,7 +1123,7 @@ export default function AiExpertView({
 
   /** Photos then re-sync map links from resolved Google Place IDs. */
   const enrichPhotosAndMapLinks = async (
-    planData: any,
+    planData: AiExpertPlanData,
     mapAreaHint: string,
     startCoords: ReturnType<typeof getStartCoords>,
     photoExtras?: { guestMaxKm?: number; knowledgeByPrimary?: Record<string, string> }
@@ -1077,7 +1140,7 @@ export default function AiExpertView({
       mapAreaHint,
       startCoords,
       getMapEnrichmentContext()
-    );
+    ) as Promise<AiExpertPlanData>;
   };
 
   const validateDrivingFromProperty = async (
@@ -1152,12 +1215,12 @@ export default function AiExpertView({
       const llal = llalContentRef.current;
       const primary = contentSettings.primaryLocale;
       const reviewed = contentSettings.reviewedLocales;
-      const localizeGem = (g: any) => ({
+      const localizeGem = (g: Record<string, unknown>) => ({
         name: resolveLocalizedString(g, 'name', locale, primary, reviewed),
         category: resolveLocalizedString(g, 'category', locale, primary, reviewed),
         description: resolveLocalizedString(g, 'description', locale, primary, reviewed),
       });
-      const localizeFeature = (f: any) => ({
+      const localizeFeature = (f: Record<string, unknown>) => ({
         name: resolveLocalizedString(f, 'name', locale, primary, reviewed) || f.businessName,
         category: (f.categories as string[])?.join(', ') || 'Local',
         description: resolveLocalizedString(f, 'description', locale, primary, reviewed),
@@ -1194,7 +1257,7 @@ export default function AiExpertView({
         ...gemsInRange.map((g) => {
           const lg = localizeGem(g);
           return {
-            name: lg.name,
+            name: lg.name as string,
             category: lg.category,
             description: lg.description,
             scope: (g.curatedScope === 'neighbor'
@@ -1209,7 +1272,7 @@ export default function AiExpertView({
         ...featuresInRange.map((f) => {
           const lf = localizeFeature(f);
           return {
-            name: lf.name,
+            name: lf.name as string,
             category: lf.category,
             description: lf.description,
             scope: (f.curatedScope === 'neighbor'
@@ -1221,7 +1284,7 @@ export default function AiExpertView({
               typeof f.sourceAreaLabel === 'string' ? f.sourceAreaLabel : undefined,
           };
         }),
-      ].filter((p) => p.name?.trim());
+      ].filter((p) => (p.name as string | undefined)?.trim());
 
       const activeArea = llal.contentAreaCtx ?? listingAreaCtx;
 
@@ -1357,7 +1420,7 @@ export default function AiExpertView({
           searchAnchor.coords
         )
           .then((enriched) => {
-            const enrichedGroups = (enriched?.categories ?? []).map(
+            const enrichedGroups = ((enriched as AiExpertPlanData | undefined)?.categories ?? []).map(
               (category: { categoryName?: string; items?: unknown[] }) => ({
                 categoryName: String(category.categoryName || processed.categoryName),
                 items: finalizeConciergeCuratedItems(
@@ -1550,13 +1613,13 @@ export default function AiExpertView({
     const primary = contentSettings.primaryLocale;
     const reviewed = contentSettings.reviewedLocales;
 
-    const localizeGem = (g: any) => ({
+    const localizeGem = (g: Record<string, unknown>) => ({
       ...g,
       name: resolveLocalizedString(g, 'name', locale, primary, reviewed),
       description: resolveLocalizedString(g, 'description', locale, primary, reviewed),
       category: resolveLocalizedString(g, 'category', locale, primary, reviewed),
     });
-    const localizeFeature = (f: any) => ({
+    const localizeFeature = (f: Record<string, unknown>) => ({
       ...f,
       name: resolveLocalizedString(f, 'name', locale, primary, reviewed) || f.businessName,
       description: resolveLocalizedString(f, 'description', locale, primary, reviewed),
@@ -1577,7 +1640,7 @@ export default function AiExpertView({
 
     const hardCap = effectiveMaxDistanceKm(maxKmLimit);
 
-    const filterItems = (items: any[]) => {
+    const filterItems = (items: Array<Record<string, unknown>>) => {
       return items?.map(item => {
         const coords = extractCoords(item);
         // Items without coordinates cannot be distance-checked from a custom
@@ -1585,7 +1648,7 @@ export default function AiExpertView({
         // property-area gems in a completely different city's search.
         if (!coords) return null;
         return { ...item, calculatedKm: calculateRealisticDrivingDistance(startCoords!.lat, startCoords!.lng, coords.lat, coords.lng) };
-      }).filter(item => item !== null && item.calculatedKm <= hardCap) || [];
+      }).filter((item): item is Record<string, unknown> & { calculatedKm: number } => item !== null && item.calculatedKm <= hardCap) || [];
     };
 
     const filteredGems = fairSort(filterItems(mergedGems), recentlyShown);
@@ -1619,7 +1682,7 @@ export default function AiExpertView({
     };
   };
 
-  const advanceStep = async (currentStep: Step, value: any, displayText: string) => {
+  const advanceStep = async (currentStep: Step, value: string | string[], displayText: string) => {
     engageWizard();
     logWizardMessage({ role: 'user', type: 'selection', text: displayText }, currentStep);
     setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', type: 'selection', text: displayText }]);
@@ -1636,7 +1699,7 @@ export default function AiExpertView({
         setThinkingLabel('aiExpertFindingLocation');
         try {
           const { coords: propCoords, country, cityArea } = getLocationContext();
-          const resolved = await resolveCustomLocation(value, { propCoords, country, cityArea }, locale);
+          const resolved = await resolveCustomLocation(value as string, { propCoords, country, cityArea }, locale);
 
           if (resolved.type === 'not_found') {
             const aiText = resolved.message;
@@ -1666,7 +1729,7 @@ export default function AiExpertView({
           );
           if (check.ok === false) {
             const nearby = await resolveCustomLocation(
-              cityArea ? `${value}, ${cityArea}` : value,
+              cityArea ? `${value as string}, ${cityArea}` : (value as string),
               { propCoords, country, cityArea },
               locale
             );
@@ -1722,7 +1785,7 @@ export default function AiExpertView({
       locationFullNameRef.current = locFullName;
       setPreferences((prev) => ({
         ...prev,
-        location: value,
+        location: value as string,
         locationCoords: locCoords,
         locationFullName: locFullName,
       }));
@@ -1736,20 +1799,20 @@ export default function AiExpertView({
             displayName: nearPropertyLabel,
             label: nearPropertyLabel,
           },
-          value,
+          value as string,
           true
         );
       } else if (resolvedPlace) {
-        await syncSearchAreaForPlace(resolvedPlace, value, false);
+        await syncSearchAreaForPlace(resolvedPlace, value as string, false);
       }
 
       setStep('CATEGORIES');
     } else if (currentStep === 'CATEGORIES') {
-      setPreferences(prev => ({ ...prev, categories: value }));
+      setPreferences(prev => ({ ...prev, categories: value as string[] }));
       setStep('DISTANCE');
-      await generateCleverDistances(value, getStartCoords());
+      await generateCleverDistances(value as string[], getStartCoords());
     } else if (currentStep === 'DISTANCE') {
-      setPreferences(prev => ({ ...prev, distance: value }));
+      setPreferences(prev => ({ ...prev, distance: value as string }));
       setStep('TIME');
     }
   };
@@ -1927,8 +1990,8 @@ export default function AiExpertView({
           trailCategoryBlocks
         );
         initialPlan =
-          stripExcludedCategoriesFromPlan(initialPlan, excludedLiveLikeLocalPrimaries) ??
-          initialPlan;
+          (stripExcludedCategoriesFromPlan(initialPlan as AiExpertPlanData, excludedLiveLikeLocalPrimaries) as AiExpertPlanData | undefined) ??
+          (initialPlan as AiExpertPlanData);
 
         if (!Array.isArray(initialPlan.categories) || initialPlan.categories.length === 0) {
           const aiText = t('aiExpertErrorPlan');
@@ -1951,7 +2014,7 @@ export default function AiExpertView({
         logWizardMessage(planMessage, 'TIME');
         setMessages((prev) => [...prev, planMessage]);
         setIsThinking(false);
-        markItemsShown(collectDbItemsFromPlan(initialPlan));
+        markItemsShown(collectDbItemsFromPlan(initialPlan as AiExpertPlanData));
 
         if (nonHikingCategories.length > 0) {
           const activeArea = contentAreaCtx ?? listingAreaCtx;
@@ -2035,8 +2098,8 @@ export default function AiExpertView({
           })
         : null;
 
-      let parsedData: any =
-        catalogTimeline && catalogTimeline.plan.length > 0 ? catalogTimeline : null;
+      let parsedData: AiExpertPlanData | null =
+        catalogTimeline && catalogTimeline.plan.length > 0 ? catalogTimeline as AiExpertPlanData : null;
 
       const aiCategories =
         nonHikingCategories.length > 0 ? nonHikingCategories : liveLikeLocalCategories;
@@ -2173,7 +2236,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
       });
       const rawText = String(result.text || '');
 
-      parsedData = parseAiJson(rawText);
+      parsedData = parseAiJson(rawText) as AiExpertPlanData | null;
       if (!parsedData) {
         throw new Error('AI did not return a recognizable JSON object.');
       }
@@ -2205,7 +2268,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
         initialPlan = scheduleTimelineIfNeeded(initialPlan, !!timeFrameStr);
       }
 
-      initialPlan = stripExcludedCategoriesFromPlan(initialPlan, excludedLiveLikeLocalPrimaries) ?? initialPlan;
+      initialPlan = (stripExcludedCategoriesFromPlan(initialPlan as AiExpertPlanData, excludedLiveLikeLocalPrimaries) as AiExpertPlanData | undefined) ?? (initialPlan as AiExpertPlanData);
 
       // Render the plan immediately — feels instant. Photos fill in next.
       const planMessageId = `${Date.now()}-plan`;
@@ -2230,7 +2293,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
       }, initialPlan);
 
       // Record which DB items we just showed so they get rotated out next time.
-      markItemsShown(collectDbItemsFromPlan(initialPlan));
+      markItemsShown(collectDbItemsFromPlan(initialPlan as AiExpertPlanData));
 
       const photoExtras = {
         guestMaxKm: distanceLimitNum,
@@ -2261,8 +2324,8 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
             shown = trimFlexiblePicksToDisplayCap(shown, distanceLimitNum, displayMax);
             persistPlanUnverifiedMentions(shown);
           }
-          shown = mergeTrailCategoriesIntoPlan(shown, trailCategoryBlocks);
-          shown = cleanAiPickDisplayTitles(shown);
+          shown = mergeTrailCategoriesIntoPlan(shown as AiExpertPlanData, trailCategoryBlocks);
+          shown = cleanAiPickDisplayTitles(shown as AiExpertPlanData);
           shown =
             stripExcludedCategoriesFromPlan(
               shown as Record<string, unknown>,
@@ -2293,7 +2356,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
           });
           enrichPhotosAndMapLinks(candidatePlan, mapAreaHint, startCoords, photoExtras)
             .then((withPhotosAndMaps) => {
-              let finalPlan = withPhotosAndMaps;
+              let finalPlan = withPhotosAndMaps as AiExpertPlanData;
               finalPlan = mergeTrailCategoriesIntoPlan(finalPlan, trailCategoryBlocks);
               if (isFlexiblePicks && picksDbContext) {
                 finalPlan = normalizeFlexiblePicksPlan(
@@ -2338,7 +2401,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
             });
         });
 
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error('Critical AI Itinerary Error:', error);
       const aiText = t('aiExpertErrorPlan');
       logWizardMessage({ role: 'ai', type: 'text', text: aiText }, 'TIME');
@@ -2723,13 +2786,13 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
             </div>
 
             <div className="p-5">
-            {msg.data.trailCategories?.length > 0 && (
+            {((msg.data.trailCategories as AiExpertPlanCategory[] | undefined)?.length as number) > 0 && (
               <div className="space-y-8 pt-1 mb-8">
-                {msg.data.trailCategories.map((cat: any, idx: number) => (
+                {(msg.data.trailCategories as AiExpertPlanCategory[]).map((cat, idx: number) => (
                   <TrailPickCarousel
                     key={`trail-${idx}`}
-                    categoryName={cat.categoryName}
-                    items={cat.items || []}
+                    categoryName={cat.categoryName as string}
+                    items={(cat.items || []) as TrailPickItem[]}
                     propertyId={property?.id}
                     typeId={typeId}
                     propertyCoords={propertyCoords}
@@ -2745,7 +2808,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
 
             {msg.data.type === 'timeline' && (
               <div className="space-y-6 pt-1">
-                {msg.data.plan?.map((item: any, idx: number) => (
+                {msg.data.plan?.map((item, idx: number) => (
                   <div key={idx} className="relative pl-6 pb-6 border-l-2 border-vailo-gold/30 last:border-0 last:pb-0">
                     <div className="absolute w-3 h-3 bg-vailo-gold rounded-full -left-[7px] top-1 ring-4 ring-vailo-gold/15" />
                     <p className="font-semibold text-vailo-gold text-base mb-2">{item.time}</p>
@@ -2797,7 +2860,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                               propertyId={property?.id}
                               typeId={typeId}
                               item={{
-                                title: item.title,
+                                title: item.title as string,
                                 description: item.description,
                                 category: 'Timeline',
                                 source: item.source,
@@ -2818,7 +2881,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                           <PickFeedbackButtons
                             propertyId={property?.id}
                             item={{
-                              title: item.title,
+                              title: item.title as string,
                               source: item.source,
                               googlePlaceId: item.googlePlaceId,
                               googleMapsUrl: item.googleMapsUrl,
@@ -2830,7 +2893,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                           />
                           )}
                           <MapLinkButtons
-                            item={item}
+                            item={item as Parameters<typeof MapLinkButtons>[0]['item']}
                             mapAreaHint={mapAreaHint}
                             viewLabel={t('aiExpertView')}
                             goLabel={t('aiExpertGo')}
@@ -2851,12 +2914,12 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
 
             {msg.data.type === 'picks' && (
               <div className="space-y-8 pt-1">
-                {msg.data.categories?.map((cat: any, idx: number) =>
+                {msg.data.categories?.map((cat, idx: number) =>
                   cat.isTrails || cat.items?.[0]?.itemType === 'trail' ? (
                     <TrailPickCarousel
                       key={idx}
-                      categoryName={cat.categoryName}
-                      items={cat.items || []}
+                      categoryName={cat.categoryName as string}
+                      items={(cat.items || []) as TrailPickItem[]}
                       propertyId={property?.id}
                       typeId={typeId}
                       propertyCoords={propertyCoords}
@@ -2869,8 +2932,22 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                   ) : (
                     <CategoryPickCarousel
                       key={idx}
-                      categoryName={cat.categoryName}
-                      items={cat.items || []}
+                      categoryName={cat.categoryName as string}
+                      items={(cat.items || []) as Array<{
+                        title: string;
+                        description?: string;
+                        estimatedDistance?: string;
+                        beyondRadius?: boolean;
+                        previouslyShown?: boolean;
+                        source?: string;
+                        photoUrl?: string;
+                        googleMapsUrl?: string;
+                        googlePlaceId?: string;
+                        latitude?: number;
+                        longitude?: number;
+                        navigateUrl?: string;
+                        sourceAreaLabel?: string;
+                      }>}
                       unverifiedMentions={cat.unverifiedMentions}
                       mapAreaHint={mapAreaHint}
                       propertyId={property?.id}
@@ -2884,7 +2961,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                       }
                       emptyMessage={
                         !(cat.items?.length)
-                          ? tf('aiExpertNoPicksInRange', { category: cat.categoryName })
+                          ? tf('aiExpertNoPicksInRange', { category: cat.categoryName as string })
                           : undefined
                       }
                     />

@@ -5,16 +5,17 @@ import { getGenerativeModel } from 'firebase/ai';
 import { ai, db } from '../../../lib/firebase';
 import { Sparkles, Loader2, Send, Bot, User, Search } from 'lucide-react';
 import { usePropertyListingQuery } from '../../../hooks/usePropertyListingQuery';
+import type { PropertyOutletContext } from './PropertyLayout';
 
 export default function AiGapAnalyzer() {
-  const { property, propertyId } = useOutletContext<{ property: any; propertyId: string }>();
+  const { property, propertyId } = useOutletContext<PropertyOutletContext>();
 
-  const [propertyTypes, setPropertyTypes] = useState<any[]>([]);
+  const [propertyTypes, setPropertyTypes] = useState<Array<{ id: string; propertyTypeName?: string } & Record<string, unknown>>>([]);
   const propertyTypeIds = useMemo(() => propertyTypes.map((type) => type.id as string), [propertyTypes]);
   const { listingId: selectedTypeId, setListingId: setSelectedTypeId } = usePropertyListingQuery({
     validTypeIds: propertyTypeIds,
   });
-  const [features, setFeatures] = useState<any[]>([]);
+  const [features, setFeatures] = useState<Array<Record<string, unknown>>>([]);
   const [messages, setMessages] = useState<{ role: 'ai' | 'user'; text: string }[]>([]);
   const [input, setInput] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);

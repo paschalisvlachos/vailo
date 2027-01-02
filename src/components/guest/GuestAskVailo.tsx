@@ -142,12 +142,23 @@ type ChatMessage = {
   placeChoices?: GeocodedPlace[];
 };
 
+type GuestListingDoc = {
+  propertyName?: string;
+  propertyTypeName?: string;
+  country?: string;
+  city?: string;
+  area?: string;
+  latitude?: unknown;
+  longitude?: unknown;
+  whatsapp?: string;
+};
+
 type Props = {
   propertyId: string | null;
   typeId: string | null;
-  property: any;
-  propertyType: any;
-  guide: any;
+  property: GuestListingDoc | null;
+  propertyType: GuestListingDoc | null;
+  guide: Record<string, unknown> | null;
   onClose: () => void;
   onOpenPrivacy: () => void;
   onOpenTerms: () => void;

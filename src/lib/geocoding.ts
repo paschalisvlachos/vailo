@@ -14,7 +14,49 @@ let lastNominatimAt = 0;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function nominatimFetch(url: string, attempt = 0): Promise<any[]> {
+type NominatimAddress = {
+  city?: string;
+  town?: string;
+  village?: string;
+  municipality?: string;
+  county?: string;
+  state?: string;
+  country?: string;
+  house_number?: string;
+};
+
+type NominatimHit = {
+  lat: string;
+  lon: string;
+  display_name: string;
+  name?: string;
+  class?: string;
+  type?: string;
+  addresstype?: string;
+  importance?: number;
+  address?: NominatimAddress;
+};
+
+type EnrichablePlanItem = Record<string, unknown> & {
+  title?: string;
+  googleMapsUrl?: string;
+  googlePlaceId?: string;
+  latitude?: unknown;
+  longitude?: unknown;
+  lat?: unknown;
+  lng?: unknown;
+  navigateUrl?: string;
+  source?: string;
+  isProperty?: boolean;
+};
+
+type EnrichablePlan = {
+  type?: unknown;
+  plan?: EnrichablePlanItem[];
+  categories?: Array<{ items?: EnrichablePlanItem[] } & Record<string, unknown>>;
+};
+
+async function nominatimFetch(url: string, attempt = 0): Promise<NominatimHit[]> {
   const elapsed = Date.now() - lastNominatimAt;
   if (elapsed < 1100) await sleep(1100 - elapsed);
   lastNominatimAt = Date.now();
@@ -38,8 +80,8 @@ async function nominatimFetch(url: string, attempt = 0): Promise<any[]> {
       }
       return [];
     }
-    const data = await res.json();
-    return Array.isArray(data) ? data : [];
+    const data: unknown = await res.json();
+    return Array.isArray(data) ? (data as NominatimHit[]) : [];
   } catch {
     // Network error / abort (timeout): one short retry before giving up.
     if (attempt < 1) {
@@ -173,29 +215,6 @@ export type GeocodedPlace = {
   nameMatched?: boolean;
   /** Address parts from Nominatim — used to map subareas to configured admin areas. */
   addressHints?: string[];
-};
-
-type NominatimAddress = {
-  city?: string;
-  town?: string;
-  village?: string;
-  municipality?: string;
-  county?: string;
-  state?: string;
-  country?: string;
-  house_number?: string;
-};
-
-type NominatimHit = {
-  lat: string;
-  lon: string;
-  display_name: string;
-  name?: string;
-  class?: string;
-  type?: string;
-  addresstype?: string;
-  importance?: number;
-  address?: NominatimAddress;
 };
 
 function shortLabel(displayName: string, maxParts = 3): string {
@@ -1151,7 +1170,7 @@ async function resolvePlaceOnMap(
 }
 
 async function enrichItem(
-  item: any,
+  item: EnrichablePlanItem,
   areaHint: string,
   anchorCoords: { lat: number; lng: number } | null,
   mapCtx?: MapEnrichmentContext
@@ -1173,17 +1192,17 @@ async function enrichItem(
         const lng = item.longitude ?? item.lng;
         const placeId =
           bareGooglePlaceId(item.googlePlaceId) || extractPlaceIdFromMapsUrl(storedMapsUrl);
-        navigateUrl = buildPlaceMapUrls(placeId, lat, lng, item.title).navigateUrl;
+        navigateUrl = buildPlaceMapUrls(placeId, lat as number | undefined, lng as number | undefined, item.title).navigateUrl;
       }
       return { ...item, googleMapsUrl: storedMapsUrl, navigateUrl };
     }
     // DB pick without a stored link — fall back to a link built from its coords.
-    const links = getItemMapLinks(item, areaHint);
+    const links = getItemMapLinks(item as Parameters<typeof getItemMapLinks>[0], areaHint);
     return { ...item, googleMapsUrl: links.googleMapsUrl, navigateUrl: links.navigateUrl };
   }
 
   if (itemHasCuratedMap(item)) {
-    const links = getItemMapLinks(item, areaHint);
+    const links = getItemMapLinks(item as Parameters<typeof getItemMapLinks>[0], areaHint);
     return { ...item, googleMapsUrl: links.googleMapsUrl, navigateUrl: links.navigateUrl };
   }
 
@@ -1191,7 +1210,7 @@ async function enrichItem(
   if (mapCtx?.country && mapCtx?.areaId && title) {
     const googleMerged = await tryResolveViaGoogle(item, areaHint, anchorCoords, mapCtx);
     if (googleMerged) {
-      const links = getItemMapLinks(googleMerged, areaHint);
+      const links = getItemMapLinks(googleMerged as Parameters<typeof getItemMapLinks>[0], areaHint);
       return {
         ...googleMerged,
         googleMapsUrl: links.googleMapsUrl,
@@ -1204,7 +1223,7 @@ async function enrichItem(
   const lng = item.longitude ?? item.lng;
   const hasCoords = typeof lat === 'number' && typeof lng === 'number' && !isNaN(lat) && !isNaN(lng);
   if (hasCoords) {
-    const links = getItemMapLinks(item, areaHint);
+    const links = getItemMapLinks(item as Parameters<typeof getItemMapLinks>[0], areaHint);
     return { ...item, googleMapsUrl: links.googleMapsUrl, navigateUrl: links.navigateUrl };
   }
 
@@ -1212,7 +1231,7 @@ async function enrichItem(
 
   const resolved = await resolvePlaceOnMap(title, areaHint, anchorCoords);
   if (!resolved) {
-    const links = getItemMapLinks(item, areaHint);
+    const links = getItemMapLinks(item as Parameters<typeof getItemMapLinks>[0], areaHint);
     return { ...item, googleMapsUrl: links.googleMapsUrl, navigateUrl: links.navigateUrl };
   }
 
@@ -1222,7 +1241,7 @@ async function enrichItem(
     longitude: resolved.lng,
     mapPlaceName: shortLabel(resolved.displayName, 2),
   };
-  const links = getItemMapLinks(enriched, areaHint);
+  const links = getItemMapLinks(enriched as Parameters<typeof getItemMapLinks>[0], areaHint);
   return {
     ...enriched,
     googleMapsUrl: links.googleMapsUrl,
@@ -1347,30 +1366,30 @@ export async function searchMunicipalitiesForCountry(
   return out;
 }
 
-export async function enrichPlanWithMapLinks(
-  planData: any,
+export async function enrichPlanWithMapLinks<T>(
+  planData: T,
   areaHint: string,
   anchorCoords: { lat: number; lng: number } | null,
   mapCtx?: MapEnrichmentContext
-): Promise<any> {
+): Promise<T> {
   if (!planData) return planData;
 
-  if (planData.type === 'timeline' && Array.isArray(planData.plan)) {
-    const plan = await mapConcurrent(planData.plan, (item) =>
+  if ((planData as EnrichablePlan).type === 'timeline' && Array.isArray((planData as EnrichablePlan).plan)) {
+    const plan = await mapConcurrent((planData as EnrichablePlan).plan!, (item) =>
       enrichItem(item, areaHint, anchorCoords, mapCtx)
     );
-    return { ...planData, plan };
+    return { ...(planData as object), plan } as T;
   }
 
-  if (planData.type === 'picks' && Array.isArray(planData.categories)) {
+  if ((planData as EnrichablePlan).type === 'picks' && Array.isArray((planData as EnrichablePlan).categories)) {
     const categories = [];
-    for (const cat of planData.categories) {
+    for (const cat of (planData as EnrichablePlan).categories!) {
       const items = await mapConcurrent(cat.items || [], (item) =>
         enrichItem(item, areaHint, anchorCoords, mapCtx)
       );
       categories.push({ ...cat, items });
     }
-    return { ...planData, categories };
+    return { ...(planData as object), categories } as T;
   }
 
   return planData;

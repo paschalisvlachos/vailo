@@ -111,6 +111,35 @@ function GemDescription({
   );
 }
 
+type GuestPortalListingDoc = {
+  id?: string;
+  propertyName?: string;
+  propertyTypeName?: string;
+  urlSlug?: string;
+  country?: string;
+  city?: string;
+  area?: string;
+  addressLine?: string;
+  latitude?: unknown;
+  longitude?: unknown;
+  photoUrl?: string;
+  listingUrl?: string;
+  wifiName?: string;
+  wifiPassword?: string;
+  whatsapp?: string;
+  googleRating?: unknown;
+  googlePlaceId?: string;
+  googleMapsUrl?: string;
+  syncedBookings?: unknown;
+  billingStatus?: unknown;
+  guestPortalAccessRequired?: boolean;
+  calendarSyncEnabled?: boolean;
+  preArrivalCheckInEnabled?: boolean;
+  preArrivalTransferOffer?: unknown;
+  typeSlug?: string;
+  [key: string]: unknown;
+};
+
 type GuestGem = {
   id: string;
   name?: string;
@@ -361,14 +390,19 @@ function GuestPortalPage({
   const isEmbeddedAdminPreview =
     adminPreviewFromQuery && typeof window !== 'undefined' && window.self !== window.top;
 
-  const [property, setProperty] = useState<any>(null);
+  const [property, setProperty] = useState<GuestPortalListingDoc | null>(null);
   const [propertyId, setPropertyId] = useState<string | null>(null);
   const [typeId, setTypeId] = useState<string | null>(null);
-  const [typeData, setTypeData] = useState<any>(null);
-  const [guide, setGuide] = useState<any>(null);
+  const [typeData, setTypeData] = useState<GuestPortalListingDoc | null>(null);
+  const [guide, setGuide] = useState<{
+    wifiName?: string;
+    wifiPassword?: string;
+    featuredOnPortal?: unknown;
+    previews?: unknown;
+  } & Record<string, unknown> | null>(null);
   
-  const [gems, setGems] = useState<any[]>([]);
-  const [features, setFeatures] = useState<any[]>([]);
+  const [gems, setGems] = useState<Array<{ id: string } & Record<string, unknown>>>([]);
+  const [features, setFeatures] = useState<Array<{ id: string } & Record<string, unknown>>>([]);
   
   const [resolving, setResolving] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -760,7 +794,7 @@ function GuestPortalPage({
         const resolvedPropertyId = propDoc.id;
         const propData = propDoc.data();
         setPropertyId(resolvedPropertyId);
-        setProperty({ id: resolvedPropertyId, ...propData });
+        setProperty({ id: resolvedPropertyId, ...propData } as GuestPortalListingDoc);
         onContentLocaleSettings?.(
           clampContentLocalesToPlatform(
             parsePropertyContentLocaleSettings(propData),
@@ -814,7 +848,7 @@ function GuestPortalPage({
         }
 
         setTypeId(targetTypeId);
-        setTypeData(targetTypeData);
+        setTypeData(targetTypeData as GuestPortalListingDoc | null);
         setResolving(false);
 
         const guideRef = doc(
@@ -848,11 +882,11 @@ function GuestPortalPage({
         const featuresPromise = getDocs(featuresRef);
 
         const guideDoc = await guidePromise;
-        if (guideDoc.exists()) setGuide(guideDoc.data());
+        if (guideDoc.exists()) setGuide(guideDoc.data() as Record<string, unknown>);
 
         const [gemsSnap, featuresSnap] = await Promise.all([gemsPromise, featuresPromise]);
-        setGems(gemsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        setFeatures(featuresSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setGems(gemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as { id: string } & Record<string, unknown>));
+        setFeatures(featuresSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as { id: string } & Record<string, unknown>));
       } catch (err) {
         console.error("Error loading guest portal:", err);
         setError("Failed to load property data.");
@@ -947,8 +981,8 @@ function GuestPortalPage({
       buildGoogleReviewUrl({
         googlePlaceId: typeData?.googlePlaceId,
         googleMapsUrl: typeData?.googleMapsUrl,
-        latitude: propertyLat,
-        longitude: propertyLng,
+        latitude: propertyLat as string | number | null | undefined,
+        longitude: propertyLng as string | number | null | undefined,
         propertyTypeName: typeData?.propertyTypeName,
       }),
     [typeData, propertyLat, propertyLng]
@@ -974,7 +1008,7 @@ function GuestPortalPage({
 
   const copyWifi = () => {
     if (wifiPassword) {
-      navigator.clipboard.writeText(wifiPassword);
+      navigator.clipboard.writeText(wifiPassword as string);
       setCopiedWifi(true);
       setTimeout(() => setCopiedWifi(false), 2000);
     }
@@ -1155,8 +1189,8 @@ function GuestPortalPage({
               onOpenCheckIn={() => setCheckInOpen(true)}
               onRestartCheckIn={canRestartCheckInDates ? handleRestartCheckIn : undefined}
               restartingCheckIn={restartingCheckIn}
-              wifiName={brochureCaptureFromQuery ? undefined : wifiName}
-              wifiPassword={brochureCaptureFromQuery ? undefined : wifiPassword}
+              wifiName={brochureCaptureFromQuery ? undefined : (wifiName as string | undefined)}
+              wifiPassword={brochureCaptureFromQuery ? undefined : (wifiPassword as string | undefined)}
               copiedWifi={copiedWifi}
               onCopyWifi={copyWifi}
               guide={guide && typeof guide === 'object' ? (guide as Record<string, unknown>) : null}
@@ -1181,8 +1215,8 @@ function GuestPortalPage({
                   [typeData?.addressLine, typeData?.area, typeData?.city].filter(Boolean).join(', ') ||
                   undefined
                 }
-                latitude={propertyLat!}
-                longitude={propertyLng!}
+                latitude={propertyLat as string | number}
+                longitude={propertyLng as string | number}
                 googleMapsUrl={typeData?.googleMapsUrl}
                 googlePlaceId={typeData?.googlePlaceId}
                 areaHint={mapAreaHint}
@@ -1329,8 +1363,8 @@ function GuestPortalPage({
               websiteUrl={websiteUrl}
               googleRating={showGoogleRating ? googleRating : undefined}
               googleReviewUrl={googleReviewUrl}
-              wifiName={wifiName}
-              wifiPassword={wifiPassword}
+              wifiName={wifiName as string | undefined}
+              wifiPassword={wifiPassword as string | undefined}
               copiedWifi={copiedWifi}
               onCopyWifi={copyWifi}
               guide={guide && typeof guide === 'object' ? (guide as Record<string, unknown>) : null}
@@ -1347,7 +1381,7 @@ function GuestPortalPage({
             <GuestExcursions
               propertyId={propertyId}
               typeId={typeId}
-              propertyType={typeData}
+              propertyType={typeData as { country?: string; city?: string } | undefined}
               prefetchedListings={excursionListings}
               prefetchedLoading={excursionsLoading}
               onClose={() => setActiveView('portal')}
@@ -1448,7 +1482,7 @@ function GuestPortalPage({
               guide={guide && typeof guide === 'object' ? (guide as Record<string, unknown>) : null}
               locale={locale}
               contentPrimaryLocale={contentPrimaryLocale}
-              transferOffer={property?.preArrivalTransferOffer}
+              transferOffer={property?.preArrivalTransferOffer as import('../../lib/preArrivalSettings').PreArrivalTransferOffer | null | undefined}
               syncedBookings={
                 Array.isArray(typeData?.syncedBookings)
                   ? (typeData.syncedBookings as Array<{
@@ -1541,7 +1575,7 @@ function GuestPortalPage({
           propertyTypeId={typeId}
           propertyName={property?.propertyName || 'Property'}
           propertyTypeName={typeData?.propertyTypeName || 'Unit'}
-          guide={guide}
+          guide={guide as { checkIn?: string; rules?: string; technical?: string; daily?: string; emergency?: string } | null}
           onClose={() => setReportSheetOpen(false)}
         />
       )}

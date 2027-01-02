@@ -94,6 +94,24 @@ jobs:
       - name: Lint Cloud Functions
         run: npm --prefix functions run lint
 
+  preview-staging:
+    needs: [unit, build, functions-lint]
+    if: |
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (
+        github.event.action == 'opened' ||
+        github.event.action == 'synchronize' ||
+        github.event.action == 'reopened'
+      )
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/preview-staging.yml
+    secrets: inherit
+    with:
+      pr_number: ${{ github.event.pull_request.number }}
+
   deploy-staging:
     needs: [unit, build, functions-lint]
     if: |

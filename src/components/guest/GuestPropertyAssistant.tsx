@@ -57,12 +57,18 @@ type ChatMessage = {
   escalation?: EscalationState;
 };
 
+type GuestListingDoc = {
+  propertyName?: string;
+  propertyTypeName?: string;
+  whatsapp?: string;
+};
+
 type Props = {
   propertyId: string | null;
   typeId: string | null;
-  property: any;
-  propertyType: any;
-  guide: any;
+  property: GuestListingDoc | null;
+  propertyType: GuestListingDoc | null;
+  guide: Record<string, unknown> | null;
   onClose: () => void;
   onOpenPrivacy: () => void;
   onOpenTerms: () => void;

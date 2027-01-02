@@ -37,6 +37,7 @@ import {
   countMergedNeighborItems,
   countNeighborContent,
   mergeGuestAreaContent,
+  type GuestCuratedRow,
   type NeighborContentBundle,
 } from './areaNeighborGuestContent';
 import { useGuestLocale } from '../context/GuestLocaleContext';
@@ -63,14 +64,14 @@ export type GuestAreaDataSnapshot = {
   excludedLiveLikeLocalPrimaries: Set<string>;
   categoryKnowledgeByPrimary: Record<string, string>;
   categoryCatalogDocs: Record<string, unknown>[];
-  discoveredPlaces: any[];
-  areaGems: any[];
-  areaFeatures: any[];
-  homeDiscoveredPlaces: any[];
+  discoveredPlaces: GuestCuratedRow[];
+  areaGems: Record<string, unknown>[];
+  areaFeatures: Record<string, unknown>[];
+  homeDiscoveredPlaces: Record<string, unknown>[];
   homeLocalTrails: LocalTrailRecord[];
-  mergedGems: any[];
-  mergedFeatures: any[];
-  verifiedDiscoveredPlaces: any[];
+  mergedGems: GuestCuratedRow[];
+  mergedFeatures: GuestCuratedRow[];
+  verifiedDiscoveredPlaces: GuestCuratedRow[];
   guestEligibleTrails: LocalTrailRecord[];
   excursionListings: GuestExcursionListing[];
   excursionsLoading: boolean;
@@ -158,8 +159,8 @@ export function useGuestAreaData(): GuestAreaDataSnapshot {
 type PrefetchProps = {
   property: Record<string, unknown> | null | undefined;
   propertyType: { country?: string; city?: string; latitude?: unknown; longitude?: unknown } | null | undefined;
-  propertyGems: any[];
-  propertyFeatures: any[];
+  propertyGems: Record<string, unknown>[];
+  propertyFeatures: Record<string, unknown>[];
 };
 
 function parsePropertyCoords(
@@ -185,8 +186,8 @@ function neighborAreaDisplayName(
 }
 
 function publishMergedContent(
-  propertyGems: any[],
-  propertyFeatures: any[],
+  propertyGems: Record<string, unknown>[],
+  propertyFeatures: Record<string, unknown>[],
   partial?: Partial<GuestAreaDataSnapshot>
 ) {
   const current = getGuestAreaDataSnapshot();
@@ -391,9 +392,9 @@ export function GuestAreaPrefetcher({
     }
 
     const areaRef = doc(db, 'countries', listingAreaCtx.country, 'areas', listingAreaCtx.areaId);
-    let homeDiscovered: any[] = [];
-    let homeGems: any[] = [];
-    let homeFeatures: any[] = [];
+    let homeDiscovered: Record<string, unknown>[] = [];
+    let homeGems: Record<string, unknown>[] = [];
+    let homeFeatures: Record<string, unknown>[] = [];
     let homeTrails: LocalTrailRecord[] = [];
     let neighborAreaIds: string[] = [];
     const neighborAreaNames: Record<string, string> = {};
@@ -440,16 +441,16 @@ export function GuestAreaPrefetcher({
       }),
       onSnapshot(collection(db, ...areaBase, 'discoveredPlaces'), (snap) => {
         homeDiscovered = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((p: any) => p.status !== 'hidden');
+          .map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>)
+          .filter((p) => p.status !== 'hidden');
         refreshNeighborState();
       }),
       onSnapshot(collection(db, ...areaBase, 'localGems'), (snap) => {
-        homeGems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        homeGems = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
         refreshNeighborState();
       }),
       onSnapshot(collection(db, ...areaBase, 'areaFeatures'), (snap) => {
-        homeFeatures = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        homeFeatures = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
         refreshNeighborState();
       }),
       onSnapshot(collection(db, ...areaBase, 'localTrails'), (snap) => {
@@ -476,9 +477,9 @@ export function GuestAreaPrefetcher({
     const neighborRows = new Map<
       string,
       {
-        gems: any[];
-        features: any[];
-        discoveredPlaces: any[];
+        gems: Record<string, unknown>[];
+        features: Record<string, unknown>[];
+        discoveredPlaces: Record<string, unknown>[];
         trails: LocalTrailRecord[];
       }
     >();
@@ -567,20 +568,20 @@ export function GuestAreaPrefetcher({
             const rows = neighborRows.get(neighborId);
             if (!rows) return;
             rows.discoveredPlaces = snap.docs
-              .map((d) => ({ id: d.id, ...d.data() }))
-              .filter((p: any) => p.status !== 'hidden');
+              .map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>)
+              .filter((p) => p.status !== 'hidden');
             publishNeighbor();
           }),
           onSnapshot(collection(db, ...base, 'localGems'), (snap) => {
             const rows = neighborRows.get(neighborId);
             if (!rows) return;
-            rows.gems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            rows.gems = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
             publishNeighbor();
           }),
           onSnapshot(collection(db, ...base, 'areaFeatures'), (snap) => {
             const rows = neighborRows.get(neighborId);
             if (!rows) return;
-            rows.features = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            rows.features = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
             publishNeighbor();
           }),
           onSnapshot(collection(db, ...base, 'localTrails'), (snap) => {

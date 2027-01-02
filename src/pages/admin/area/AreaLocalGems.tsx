@@ -7,7 +7,7 @@ import { db, storage, ai } from '../../../lib/firebase';
 import { useToast } from '../../../context/ToastContext';
 import { httpsCallableMessage } from '../../../lib/callableError';
 import { PLACES_USAGE_CALLER } from '../../../lib/placesApiUsageCallers';
-import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
+import { fetchGooglePlaceDetailsFromMapsUrl, type GooglePlaceDetailsResult } from '../../../lib/mapsMagicFill';
 import { getGenerativeModel } from "firebase/ai";
 import {
   Plus,
@@ -71,7 +71,18 @@ export default function AreaLocalGems() {
   const toast = useToast();
   const { country: decodedCountry, areaId, areaName: decodedArea } = useAreaRouteParams();
 
-  const [gems, setGems] = useState<any[]>([]);
+  const [gems, setGems] = useState<Array<{
+    id: string;
+    name?: string;
+    description?: string;
+    photoUrl?: string;
+    googlePlaceId?: string;
+    googleMapsUrl?: string;
+    rating?: string | number;
+    isDailyTrip?: boolean;
+    suggestedByVailo?: boolean;
+    insertedByLabel?: string;
+  } & Record<string, unknown>>>([]);
   const [categories, setCategories] = useState<{ id: string; data: Record<string, unknown> }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -268,7 +279,7 @@ export default function AreaLocalGems() {
 
     try {
       // Pass the raw URL (incl. maps.app.goo.gl) — Cloud Function expands short links.
-      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+      const googleData: GooglePlaceDetailsResult = await fetchGooglePlaceDetailsFromMapsUrl({
         mapsUrl: url.trim(),
         area: decodedArea,
         usageCaller: PLACES_USAGE_CALLER.areaLocalGems,
@@ -485,7 +496,7 @@ export default function AreaLocalGems() {
     };
   }, [isFormOpen]);
 
-  const handleEdit = (gem: any) => {
+  const handleEdit = (gem: { id: string } & Record<string, unknown>) => {
     const normalized = gemCategoryPrimaries(
       gem,
       categoryCatalogDocs,
@@ -504,7 +515,7 @@ export default function AreaLocalGems() {
         ? gem.alternateTitles.join('\n')
         : '',
     });
-    setImagePreview(gem.photoUrl);
+    setImagePreview(typeof gem.photoUrl === 'string' ? gem.photoUrl : null);
     setEditingGemId(gem.id);
     setIsFormOpen(true);
   };
@@ -1139,7 +1150,7 @@ export default function AreaLocalGems() {
                       <button
                         type="button"
                         title="Delete"
-                        onClick={() => handleDelete(gem.id, gem.name)}
+                        onClick={() => handleDelete(gem.id, gem.name as string)}
                         className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors"
                       >
                         <Trash2 size={15} />

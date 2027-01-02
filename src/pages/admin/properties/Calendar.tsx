@@ -51,7 +51,12 @@ export default function Calendar() {
   const { languages } = usePlatformLanguages();
   const calendarSyncEnabled = isCalendarSyncEnabled(property);
 
-  const [propertyTypes, setPropertyTypes] = useState<any[]>([]);
+  const [propertyTypes, setPropertyTypes] = useState<Array<{
+    id: string;
+    propertyTypeName?: string;
+    iCalUrl?: string;
+    syncedBookings?: SyncedBooking[];
+  } & Record<string, unknown>>>([]);
   const propertyTypeIds = useMemo(() => propertyTypes.map((type) => type.id as string), [propertyTypes]);
   const { listingId: selectedTypeId, setListingId: setSelectedTypeId } = usePropertyListingQuery({
     validTypeIds: propertyTypeIds,

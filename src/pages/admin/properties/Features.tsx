@@ -37,10 +37,15 @@ import { isPlacesApiMediaPhotoUrl } from '../../../lib/placePhotoResolver';
 import { resolvePropertyTypeAreaContext } from '../../../lib/listingAreaContext';
 import { seedNewAreaCategories } from '../../../lib/copyAreaCategories';
 import MirroredPhotoImg from '../../../components/shared/MirroredPhotoImg';
-import { fetchGooglePlaceDetailsFromMapsUrl } from '../../../lib/mapsMagicFill';
+import { fetchGooglePlaceDetailsFromMapsUrl, type GooglePlaceDetailsResult } from '../../../lib/mapsMagicFill';
+import type { PropertyOutletContext } from './PropertyLayout';
 
 export default function Features() {
-  const { property, propertyId } = useOutletContext<{ property: any, propertyId: string }>();
+  const { property, propertyId } = useOutletContext<
+    Omit<PropertyOutletContext, 'property'> & {
+      property: PropertyOutletContext['property'] & Record<string, unknown>;
+    }
+  >();
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -53,14 +58,22 @@ export default function Features() {
   };
   
   const [propertyAreaContext, setPropertyAreaContext] = useState<{country: string, areaId: string, areaName: string} | null>(null);
-  const [propertyTypes, setPropertyTypes] = useState<any[]>([]);
+  const [propertyTypes, setPropertyTypes] = useState<Array<{ id: string; propertyTypeName?: string } & Record<string, unknown>>>([]);
   const propertyTypeIds = useMemo(() => propertyTypes.map((type) => type.id as string), [propertyTypes]);
   const { listingId: selectedTypeId, setListingId: setSelectedTypeId } = usePropertyListingQuery({
     validTypeIds: propertyTypeIds,
   });
   
-  const [features, setFeatures] = useState<any[]>([]);
-  const [featuresCategories, setFeaturesCategories] = useState<any[]>([]);
+  const [features, setFeatures] = useState<Array<{
+    id: string;
+    name?: string;
+    description?: string;
+    photoUrl?: string;
+    categories?: string[];
+    website?: string;
+    voucherCode?: string;
+  } & Record<string, unknown>>>([]);
+  const [featuresCategories, setFeaturesCategories] = useState<Array<{ id: string } & Record<string, unknown>>>([]);
   const [categoriesReady, setCategoriesReady] = useState(false);
   const categorySeedAttempted = useRef<string>('');
   const [isLoading, setIsLoading] = useState(true);
@@ -390,7 +403,7 @@ export default function Features() {
         localeSettings.primaryLocale
       )
     )
-    .flatMap((cat) => cat.photos || []);
+    .flatMap((cat) => (cat.photos as string[] | undefined) || []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target;
@@ -521,7 +534,7 @@ export default function Features() {
 
     try {
       // Always send the raw Maps URL (incl. maps.app.goo.gl) — server expands short links.
-      const googleData: any = await fetchGooglePlaceDetailsFromMapsUrl({
+      const googleData: GooglePlaceDetailsResult = await fetchGooglePlaceDetailsFromMapsUrl({
         mapsUrl: url,
         area: propertyAreaContext.areaName,
         usageCaller: PLACES_USAGE_CALLER.propertyFeatures,
@@ -1391,7 +1404,7 @@ Return ONLY valid JSON with no markdown:
 
                 <div className="mt-auto flex justify-end gap-2 pt-4 border-t border-gray-100">
                   <button onClick={() => openFeatureEdit(feat)} className="p-2 text-vailo-teal hover:bg-vailo-teal/5 rounded-lg transition-colors"><Pencil size={18} /></button>
-                  <button onClick={() => handleDelete(feat.id, feat.name)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={18} /></button>
+                  <button onClick={() => handleDelete(feat.id, feat.name as string)} className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"><Trash2 size={18} /></button>
                 </div>
               </div>
             </div>

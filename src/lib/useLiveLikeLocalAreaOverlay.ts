@@ -15,9 +15,10 @@ import {
   filterGuestEligibleTrails,
   type LocalTrailRecord,
 } from './localTrailsGuest';
-import { isGuestVerifiedDiscoveredPlace } from './guestDiscoveredPlaces';
+import { isGuestVerifiedDiscoveredPlace, type GuestDiscoveredPlaceRow } from './guestDiscoveredPlaces';
 import type { ListingAreaContext } from './listingAreaContext';
 import type { PropertyContentLocaleSettings } from './propertyContentLocales';
+import type { GuestCuratedRow } from './areaNeighborGuestContent';
 
 export type LiveLikeLocalAreaOverlay = {
   contentAreaCtx: ListingAreaContext | null;
@@ -29,10 +30,10 @@ export type LiveLikeLocalAreaOverlay = {
   excludedLiveLikeLocalPrimaries: Set<string>;
   categoryKnowledgeByPrimary: Record<string, string>;
   categoryCatalogDocs: Record<string, unknown>[];
-  discoveredPlaces: any[];
-  mergedGems: any[];
-  mergedFeatures: any[];
-  verifiedDiscoveredPlaces: any[];
+  discoveredPlaces: Record<string, unknown>[];
+  mergedGems: GuestCuratedRow[];
+  mergedFeatures: GuestCuratedRow[];
+  verifiedDiscoveredPlaces: Record<string, unknown>[];
   guestEligibleTrails: LocalTrailRecord[];
 };
 
@@ -43,8 +44,8 @@ type ContentSettings = Pick<
 
 type LoadParams = {
   areaCtx: ListingAreaContext;
-  propertyGems: any[];
-  propertyFeatures: any[];
+  propertyGems: Record<string, unknown>[];
+  propertyFeatures: Record<string, unknown>[];
   locale: string;
   contentSettings: ContentSettings;
 };
@@ -103,9 +104,9 @@ async function loadAreaRows(params: LoadParams) {
   ]);
 
   const discoveredPlaces = discoveredSnap.docs
-    .map((d) => ({ id: d.id, ...d.data() }))
-    .filter((p: any) => p.status !== 'hidden');
-  const areaGems = gemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    .map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>)
+    .filter((p) => p.status !== 'hidden');
+  const areaGems = gemsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
   const localTrails = trailsSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as LocalTrailRecord[];
 
   return {
@@ -113,7 +114,9 @@ async function loadAreaRows(params: LoadParams) {
     mergedGems: mergeCuratedGems(propertyGems, areaGems),
     // Partner offers stay on guest home only — never Live Like a Local.
     mergedFeatures: [],
-    verifiedDiscoveredPlaces: discoveredPlaces.filter(isGuestVerifiedDiscoveredPlace),
+    verifiedDiscoveredPlaces: discoveredPlaces.filter((row) =>
+      isGuestVerifiedDiscoveredPlace(row as GuestDiscoveredPlaceRow)
+    ),
     guestEligibleTrails: filterGuestEligibleTrails(localTrails),
   };
 }
@@ -156,8 +159,8 @@ const emptyOverlay: LiveLikeLocalAreaOverlay = {
 export function useLiveLikeLocalAreaOverlay(params: {
   listingSnapshot: GuestAreaDataSnapshot;
   searchAreaCtx: ListingAreaContext | null;
-  propertyGems: any[];
-  propertyFeatures: any[];
+  propertyGems: Record<string, unknown>[];
+  propertyFeatures: Record<string, unknown>[];
   locale: string;
   contentSettings: ContentSettings;
 }): LiveLikeLocalAreaOverlay {
@@ -236,8 +239,8 @@ export function useLiveLikeLocalAreaOverlay(params: {
       searchAreaCtx.areaId,
     ] as const;
 
-    let discoveredPlaces: any[] = [];
-    let areaGems: any[] = [];
+    let discoveredPlaces: Record<string, unknown>[] = [];
+    let areaGems: Record<string, unknown>[] = [];
     let localTrails: LocalTrailRecord[] = [];
 
     const publishRows = () => {
@@ -247,7 +250,9 @@ export function useLiveLikeLocalAreaOverlay(params: {
         discoveredPlaces,
         mergedGems: mergeCuratedGems(propertyGems, areaGems),
         mergedFeatures: [],
-        verifiedDiscoveredPlaces: discoveredPlaces.filter(isGuestVerifiedDiscoveredPlace),
+        verifiedDiscoveredPlaces: discoveredPlaces.filter((row) =>
+      isGuestVerifiedDiscoveredPlace(row as GuestDiscoveredPlaceRow)
+    ),
         guestEligibleTrails: filterGuestEligibleTrails(localTrails),
       }));
     };
@@ -255,12 +260,12 @@ export function useLiveLikeLocalAreaOverlay(params: {
     const unsubs = [
       onSnapshot(collection(db, ...areaBase, 'discoveredPlaces'), (snap) => {
         discoveredPlaces = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((p: any) => p.status !== 'hidden');
+          .map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>)
+          .filter((p) => p.status !== 'hidden');
         publishRows();
       }),
       onSnapshot(collection(db, ...areaBase, 'localGems'), (snap) => {
-        areaGems = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        areaGems = snap.docs.map((d) => ({ id: d.id, ...d.data() }) as Record<string, unknown>);
         publishRows();
       }),
       onSnapshot(collection(db, ...areaBase, 'localTrails'), (snap) => {

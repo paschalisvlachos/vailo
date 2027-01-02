@@ -515,7 +515,7 @@ export default function AreaLocalGems() {
         ? gem.alternateTitles.join('\n')
         : '',
     });
-    setImagePreview(typeof gem.photoUrl === 'string' ? gem.photoUrl : null);
+    setImagePreview(gem.photoUrl as string | null);
     setEditingGemId(gem.id);
     setIsFormOpen(true);
   };

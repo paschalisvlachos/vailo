@@ -429,30 +429,31 @@ function filterTimelinePlanByDistance(
 }
 
 // --- BULLETPROOF COORDINATE EXTRACTOR ---
+type CoordExtractSource = {
+  latitude?: unknown;
+  lat?: unknown;
+  longitude?: unknown;
+  lng?: unknown;
+  coords?: { latitude?: unknown; lat?: unknown; longitude?: unknown; lng?: unknown };
+  location?: { latitude?: unknown; lat?: unknown; longitude?: unknown; lng?: unknown };
+  coordinates?: string | { latitude?: unknown; longitude?: unknown };
+};
+
 const extractCoords = (obj: unknown) => {
   if (!obj) return null;
-  const source = obj as {
-    latitude?: unknown;
-    lat?: unknown;
-    longitude?: unknown;
-    lng?: unknown;
-    coords?: { latitude?: unknown; lat?: unknown; longitude?: unknown; lng?: unknown };
-    location?: { latitude?: unknown; lat?: unknown; longitude?: unknown; lng?: unknown };
-    coordinates?: string | { latitude?: unknown; longitude?: unknown };
-  };
-  
-  let lat = source.latitude ?? source.lat ?? source.coords?.latitude ?? source.coords?.lat ?? source.location?.latitude ?? source.location?.lat;
-  let lng = source.longitude ?? source.lng ?? source.coords?.longitude ?? source.coords?.lng ?? source.location?.longitude ?? source.location?.lng;
-  
-  if (typeof source.coordinates === 'string' && source.coordinates.includes(',')) {
-    const parts = source.coordinates.split(',');
+
+  let lat = (obj as CoordExtractSource).latitude ?? (obj as CoordExtractSource).lat ?? (obj as CoordExtractSource).coords?.latitude ?? (obj as CoordExtractSource).coords?.lat ?? (obj as CoordExtractSource).location?.latitude ?? (obj as CoordExtractSource).location?.lat;
+  let lng = (obj as CoordExtractSource).longitude ?? (obj as CoordExtractSource).lng ?? (obj as CoordExtractSource).coords?.longitude ?? (obj as CoordExtractSource).coords?.lng ?? (obj as CoordExtractSource).location?.longitude ?? (obj as CoordExtractSource).location?.lng;
+
+  if (typeof (obj as CoordExtractSource).coordinates === 'string' && ((obj as CoordExtractSource).coordinates as string).includes(',')) {
+    const parts = ((obj as CoordExtractSource).coordinates as string).split(',');
     lat = parts[0].trim();
     lng = parts[1].trim();
   }
 
-  if (source.coordinates && typeof source.coordinates === 'object' && typeof source.coordinates.latitude === 'number') {
-    lat = source.coordinates.latitude;
-    lng = source.coordinates.longitude;
+  if ((obj as CoordExtractSource).coordinates && typeof ((obj as CoordExtractSource).coordinates as { latitude?: unknown }).latitude === 'number') {
+    lat = ((obj as CoordExtractSource).coordinates as { latitude?: unknown; longitude?: unknown }).latitude;
+    lng = ((obj as CoordExtractSource).coordinates as { latitude?: unknown; longitude?: unknown }).longitude;
   }
 
   const parsedLat = parseFloat(lat as string);
@@ -2785,9 +2786,9 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
             </div>
 
             <div className="p-5">
-            {(msg.data.trailCategories?.length ?? 0) > 0 && (
+            {((msg.data.trailCategories as AiExpertPlanCategory[] | undefined)?.length as number) > 0 && (
               <div className="space-y-8 pt-1 mb-8">
-                {msg.data.trailCategories?.map((cat, idx: number) => (
+                {(msg.data.trailCategories as AiExpertPlanCategory[]).map((cat, idx: number) => (
                   <TrailPickCarousel
                     key={`trail-${idx}`}
                     categoryName={cat.categoryName as string}
@@ -2960,7 +2961,7 @@ Return up to ${poolSize} AI candidates per category (source: "ai") plus database
                       }
                       emptyMessage={
                         !(cat.items?.length)
-                          ? tf('aiExpertNoPicksInRange', { category: cat.categoryName || '' })
+                          ? tf('aiExpertNoPicksInRange', { category: cat.categoryName as string })
                           : undefined
                       }
                     />

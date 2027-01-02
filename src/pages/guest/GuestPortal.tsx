@@ -1381,7 +1381,7 @@ function GuestPortalPage({
             <GuestExcursions
               propertyId={propertyId}
               typeId={typeId}
-              propertyType={(typeData as { country?: string; city?: string } | null) ?? undefined}
+              propertyType={typeData as { country?: string; city?: string } | undefined}
               prefetchedListings={excursionListings}
               prefetchedLoading={excursionsLoading}
               onClose={() => setActiveView('portal')}

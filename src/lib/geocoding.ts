@@ -1192,12 +1192,7 @@ async function enrichItem(
         const lng = item.longitude ?? item.lng;
         const placeId =
           bareGooglePlaceId(item.googlePlaceId) || extractPlaceIdFromMapsUrl(storedMapsUrl);
-        navigateUrl = buildPlaceMapUrls(
-          placeId,
-          lat as number | undefined,
-          lng as number | undefined,
-          item.title
-        ).navigateUrl;
+        navigateUrl = buildPlaceMapUrls(placeId, lat as number | undefined, lng as number | undefined, item.title).navigateUrl;
       }
       return { ...item, googleMapsUrl: storedMapsUrl, navigateUrl };
     }
@@ -1378,18 +1373,17 @@ export async function enrichPlanWithMapLinks<T>(
   mapCtx?: MapEnrichmentContext
 ): Promise<T> {
   if (!planData) return planData;
-  const plan = planData as EnrichablePlan;
 
-  if (plan.type === 'timeline' && Array.isArray(plan.plan)) {
-    const nextPlan = await mapConcurrent(plan.plan, (item) =>
+  if ((planData as EnrichablePlan).type === 'timeline' && Array.isArray((planData as EnrichablePlan).plan)) {
+    const plan = await mapConcurrent((planData as EnrichablePlan).plan!, (item) =>
       enrichItem(item, areaHint, anchorCoords, mapCtx)
     );
-    return { ...(planData as object), plan: nextPlan } as T;
+    return { ...(planData as object), plan } as T;
   }
 
-  if (plan.type === 'picks' && Array.isArray(plan.categories)) {
+  if ((planData as EnrichablePlan).type === 'picks' && Array.isArray((planData as EnrichablePlan).categories)) {
     const categories = [];
-    for (const cat of plan.categories) {
+    for (const cat of (planData as EnrichablePlan).categories!) {
       const items = await mapConcurrent(cat.items || [], (item) =>
         enrichItem(item, areaHint, anchorCoords, mapCtx)
       );

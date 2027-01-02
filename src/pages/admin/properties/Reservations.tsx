@@ -258,7 +258,7 @@ export default function Reservations() {
     setIsSubmitting(true);
     try {
       const targetType = propertyTypes.find(t => t.id === formData.typeId);
-      const existingBookings = targetType?.syncedBookings || [];
+      const existingBookings = targetType!.syncedBookings || [];
 
       // --- DOUBLE BOOKING PREVENTION ENGINE ---
       const hasConflict = existingBookings.some((booking) => {
@@ -447,7 +447,7 @@ export default function Reservations() {
     if (!targetType) return;
 
     const updatedBookings = patchSyncedBookingListRevokeAccess(
-      targetType.syncedBookings || [],
+      targetType.syncedBookings!,
       booking
     );
 
@@ -713,7 +713,7 @@ export default function Reservations() {
       return;
     
     const targetType = propertyTypes.find(t => t.id === booking.typeId);
-    const updatedBookings = (targetType?.syncedBookings || []).filter((b) => b.id !== booking.id);
+    const updatedBookings = targetType!.syncedBookings!.filter((b) => b.id !== booking.id);
     
     await setDoc(doc(db, 'properties', propertyId, 'propertyTypes', booking.typeId), {
       syncedBookings: updatedBookings

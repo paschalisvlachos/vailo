@@ -15,7 +15,7 @@ import {
   filterGuestEligibleTrails,
   type LocalTrailRecord,
 } from './localTrailsGuest';
-import { isGuestVerifiedDiscoveredPlace, type GuestDiscoveredPlaceRow } from './guestDiscoveredPlaces';
+import { isGuestVerifiedDiscoveredPlace } from './guestDiscoveredPlaces';
 import type { ListingAreaContext } from './listingAreaContext';
 import type { PropertyContentLocaleSettings } from './propertyContentLocales';
 import type { GuestCuratedRow } from './areaNeighborGuestContent';
@@ -114,9 +114,7 @@ async function loadAreaRows(params: LoadParams) {
     mergedGems: mergeCuratedGems(propertyGems, areaGems),
     // Partner offers stay on guest home only — never Live Like a Local.
     mergedFeatures: [],
-    verifiedDiscoveredPlaces: discoveredPlaces.filter((row) =>
-      isGuestVerifiedDiscoveredPlace(row as GuestDiscoveredPlaceRow)
-    ),
+    verifiedDiscoveredPlaces: discoveredPlaces.filter(isGuestVerifiedDiscoveredPlace as (row: Record<string, unknown>) => boolean),
     guestEligibleTrails: filterGuestEligibleTrails(localTrails),
   };
 }
@@ -250,9 +248,7 @@ export function useLiveLikeLocalAreaOverlay(params: {
         discoveredPlaces,
         mergedGems: mergeCuratedGems(propertyGems, areaGems),
         mergedFeatures: [],
-        verifiedDiscoveredPlaces: discoveredPlaces.filter((row) =>
-      isGuestVerifiedDiscoveredPlace(row as GuestDiscoveredPlaceRow)
-    ),
+        verifiedDiscoveredPlaces: discoveredPlaces.filter(isGuestVerifiedDiscoveredPlace as (row: Record<string, unknown>) => boolean),
         guestEligibleTrails: filterGuestEligibleTrails(localTrails),
       }));
     };

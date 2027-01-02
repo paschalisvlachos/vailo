@@ -20,7 +20,7 @@ service firebase.storage {
   }
 
     match /{allPaths=**} {
-      allow read, write: if request.time < timestamp.date(2027, 1, 1);
+      allow read, write: if request.time < timestamp.date(2028, 1, 1);
     }
   }
 }

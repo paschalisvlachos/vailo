@@ -57,6 +57,7 @@ import ExcursionBookingsListPage from "./pages/admin/excursions/ExcursionBooking
 import ExcursionBookingFormPage from "./pages/admin/excursions/ExcursionBookingFormPage";
 import ExcursionBookingDetailPage from "./pages/admin/excursions/ExcursionBookingDetailPage";
 import PartnerAgreementPage from "./pages/PartnerAgreementPage";
+import ResetPasswordPage from "./pages/admin/ResetPasswordPage";
 import AiGaps from "./pages/admin/properties/AiGaps";
 import HouseGuests from "./pages/admin/properties/HouseGuests";
 import PropertyTesters from "./pages/admin/properties/PropertyTesters";
@@ -166,6 +167,8 @@ export default function App() {
         <Route path="/area/*" element={<LegacyAdminRedirect />} />
         <Route path="/add-property/*" element={<LegacyAdminRedirect />} />
         <Route path="/add-owner/*" element={<LegacyAdminRedirect />} />
+
+        <Route path="/admin/reset-password" element={<ResetPasswordPage />} />
 
         {/* Admin app — one session shell for all routes (avoids reload on every navigation) */}
         <Route path={ADMIN_BASE} element={<AdminAuthenticatedShell user={user} />}>

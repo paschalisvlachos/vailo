@@ -707,7 +707,7 @@ export default function LocalGems() {
     if (window.confirm(`Are you sure you want to remove "${gemName}"?`)) {
       try {
         await deleteDoc(doc(db, 'properties', propertyId, 'propertyTypes', selectedTypeId, 'localGems', gemId));
-      } catch (error) {
+      } catch {
         toast.error("Failed to delete gem.");
       }
     }

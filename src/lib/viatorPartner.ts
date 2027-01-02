@@ -194,7 +194,7 @@ export async function viatorSearchProducts(
       currency: String(data.currency || params.currency || 'EUR'),
     };
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not load Viator experiences.'));
+    throw new Error(httpsCallableMessage(err, 'Could not load Viator experiences.'), { cause: err });
   }
 }
 
@@ -215,7 +215,7 @@ export async function viatorGetProduct(
     return ((res.data as { product?: Record<string, unknown> })?.product ??
       res.data) as Record<string, unknown>;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not load Viator product.'));
+    throw new Error(httpsCallableMessage(err, 'Could not load Viator product.'), { cause: err });
   }
 }
 
@@ -228,7 +228,7 @@ export async function viatorListDestinations(language = 'en-US'): Promise<Viator
     const data = res.data as { destinations?: ViatorDestination[] };
     return Array.isArray(data?.destinations) ? data.destinations : [];
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not load Viator destinations.'));
+    throw new Error(httpsCallableMessage(err, 'Could not load Viator destinations.'), { cause: err });
   }
 }
 
@@ -277,7 +277,7 @@ export async function viatorAvailabilityCheck(params: {
     return ((res.data as { availability?: ViatorAvailabilityResult })?.availability ||
       {}) as ViatorAvailabilityResult;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not check Viator availability.'));
+    throw new Error(httpsCallableMessage(err, 'Could not check Viator availability.'), { cause: err });
   }
 }
 
@@ -294,7 +294,7 @@ export async function viatorCartHold(params: {
     const res = await callable(params);
     return ((res.data as { hold?: ViatorCartHoldResult })?.hold || {}) as ViatorCartHoldResult;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not hold Viator booking.'));
+    throw new Error(httpsCallableMessage(err, 'Could not hold Viator booking.'), { cause: err });
   }
 }
 
@@ -323,7 +323,7 @@ export async function viatorCartBook(params: {
     return ((res.data as { booking?: ViatorCartBookResult })?.booking ||
       {}) as ViatorCartBookResult;
   } catch (err) {
-    throw new Error(httpsCallableMessage(err, 'Could not confirm Viator booking.'));
+    throw new Error(httpsCallableMessage(err, 'Could not confirm Viator booking.'), { cause: err });
   }
 }
 

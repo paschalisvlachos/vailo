@@ -374,7 +374,6 @@ export default function ListingLocationPinMap({
       cancelled = true;
       window.clearTimeout(timer);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce on address text only
   }, [addressQuery]);
 
   return (

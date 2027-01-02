@@ -167,7 +167,7 @@ export default function GuestPreArrivalForm({
     }
 
     if (previewOnly && !session.bookingId) {
-      let localSubmission = applyTransferToSubmission(
+      const localSubmission = applyTransferToSubmission(
         buildPreArrivalSubmissionPayload(form, locale),
         form,
         activeTransferOffer

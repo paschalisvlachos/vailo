@@ -839,7 +839,8 @@ export function collectAskVailoExcursions(
   for (const card of selected) {
     const list = grouped.get(card.category) || [];
     if (list.length >= MAX_EXCURSIONS_PER_CATEGORY) continue;
-    const { searchBlob: _searchBlob, ...visible } = card;
+    const visible: AskVailoExcursionCard & { searchBlob?: string } = { ...card };
+    delete visible.searchBlob;
     list.push(visible);
     grouped.set(card.category, list);
   }

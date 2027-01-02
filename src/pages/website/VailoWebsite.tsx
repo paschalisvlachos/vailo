@@ -4583,7 +4583,8 @@ type BuyCheckoutStatus = 'idle' | 'sending' | 'redirecting' | 'done' | 'error';
 
 type BuyAccountKind = 'owner' | 'agent';
 
-function defaultAccountKindForPlan(_planId: Plan['id']): BuyAccountKind {
+function defaultAccountKindForPlan(planId: Plan['id']): BuyAccountKind {
+  void planId;
   return 'owner';
 }
 

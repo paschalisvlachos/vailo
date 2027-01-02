@@ -4,8 +4,9 @@
  */
 export async function translateGuestText(
   text: string,
-  _targetLocale: string
+  targetLocale: string
 ): Promise<string> {
+  void targetLocale;
   return String(text || '').trim();
 }
 

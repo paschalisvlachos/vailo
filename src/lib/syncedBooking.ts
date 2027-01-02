@@ -328,15 +328,13 @@ export function isBookingPortalAccessAllowed(booking: SyncedBooking | null | und
 
 /** Withdraw invite and block portal (invite link, password, on-stay) until a new invite is sent. */
 export function revokeGuestPortalAccessBooking(booking: SyncedBooking): SyncedBooking {
-  const {
-    inviteToken: _t,
-    invitePasswordHash: _h,
-    portalActivatedAt: _a,
-    accessSource: _s,
-    portalAccessUntil: _u,
-    portalAccessRevokedAt: _r,
-    ...rest
-  } = booking;
+  const rest = { ...booking };
+  delete rest.inviteToken;
+  delete rest.invitePasswordHash;
+  delete rest.portalActivatedAt;
+  delete rest.accessSource;
+  delete rest.portalAccessUntil;
+  delete rest.portalAccessRevokedAt;
   return {
     ...rest,
     isInvited: false,

@@ -397,8 +397,8 @@ export function buildGuestInviteEmailPayloadFromBooking(context: {
   const unitSlug = context.unitType ? getTypePublicSlug(context.unitType) : '';
 
   const token = context.inviteToken || booking.inviteToken;
-  let inviteUrl = '';
   const propSlugFormatted = formatGuestSlug(context.propertySlug || '');
+  let inviteUrl: string;
   if (propSlugFormatted && unitSlug && token) {
     inviteUrl = buildInvitePortalUrl(
       origin,

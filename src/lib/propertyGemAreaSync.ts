@@ -51,14 +51,12 @@ function toAreaGemPayload(
     alternateTitles: string[];
   }
 ): Record<string, unknown> {
-  const {
-    distanceKm: _d,
-    distanceTime: _t,
-    isLegitPick: _l,
-    createdAt: _c,
-    id: _id,
-    ...rest
-  } = propertyGem;
+  const rest = { ...propertyGem } as Record<string, unknown>;
+  delete rest.distanceKm;
+  delete rest.distanceTime;
+  delete rest.isLegitPick;
+  delete rest.createdAt;
+  delete rest.id;
 
   return {
     ...rest,

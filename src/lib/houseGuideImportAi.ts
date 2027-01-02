@@ -705,7 +705,8 @@ Return ONLY JSON:
     };
   } catch (err) {
     throw new Error(
-      httpsCallableMessage(err, 'House Guide AI Import failed. Please try again.')
+      httpsCallableMessage(err, 'House Guide AI Import failed. Please try again.'),
+      { cause: err }
     );
   }
 }

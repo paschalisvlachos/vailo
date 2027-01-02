@@ -70,7 +70,8 @@ export function aiCandidatePoolSize(): number {
 /** @deprecated use MAX_PICKS_PER_CATEGORY */
 export const PICKS_PER_CATEGORY = MAX_PICKS_PER_CATEGORY;
 
-export function maxPicksForRadius(_maxKm?: number): number {
+export function maxPicksForRadius(maxKm?: number): number {
+  void maxKm;
   return FLEXIBLE_PICKS_CARD_CAP;
 }
 
@@ -862,7 +863,8 @@ export function filterShowableAiPicksFromPlan(
   return {
     ...verified,
     categories: verified.categories.map((cat: any) => {
-      const { unverifiedMentions: _drop, ...rest } = cat;
+      const rest = { ...cat };
+      delete rest.unverifiedMentions;
       return rest;
     }),
   };
